@@ -265,7 +265,7 @@ namespace OpenDock
             WindowStartupLocation = WindowStartupLocation.Manual; FontFamily = Theme.Font;
             bool dark = Theme.Dark;
             var fg = dark ? Brushes.White : Theme.B("#E6000000");
-            var dim = dark ? Theme.B("#A6FFFFFF") : Theme.B("#8C000000");
+            var dim = dark ? Theme.B("#E6FFFFFF") : Theme.B("#D9000000");
             card.BorderBrush = new LinearGradientBrush(new GradientStopCollection {
                 new GradientStop(Color.FromArgb(dark ? (byte)0x80 : (byte)0xF0, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0x18, 255, 255, 255), 0.5), new GradientStop(Color.FromArgb(dark ? (byte)0x50 : (byte)0xB0, 255, 255, 255), 1) },
                 new Point(0, 0), new Point(1, 1));
@@ -345,7 +345,7 @@ namespace OpenDock
             if (Glass.Exclude(h))
             {
                 long sum = 0;
-                var shot = Glass.Behind((int)Math.Round(around.X * d), (int)Math.Round(around.Y * d), (int)Math.Round(around.Width * d), (int)Math.Round(around.Height * d), 2, ref sum, scale);
+                var shot = Glass.Behind((int)Math.Round(around.X * d), (int)Math.Round(around.Y * d), (int)Math.Round(around.Width * d), (int)Math.Round(around.Height * d), GlassPanel.FrostBlur, ref sum, scale);
                 if (shot != null) { pw = shot.PixelWidth; ph = shot.PixelHeight; px = new byte[pw * ph * 4]; shot.CopyPixels(px, pw * 4, 0); }
             }
             bool bright = px != null ? GlassPanel.Bright(px) : !Theme.Dark;
@@ -358,7 +358,7 @@ namespace OpenDock
             }
             else card.Background = Glass.WallpaperPane(Theme.Tint(bright ? "#B8F6F6F8" : "#B82A2A2D"), at);
             var fg = bright ? Theme.B("#E6000000") : Brushes.White;
-            var dim = bright ? Theme.B("#8C000000") : Theme.B("#B3FFFFFF");
+            var dim = bright ? Theme.B("#D9000000") : Theme.B("#E6FFFFFF");
             foreach (var t in strong) t.Foreground = fg;
             foreach (var t in weak) t.Foreground = dim;
             ((TextBlock)close.Child).Foreground = fg;

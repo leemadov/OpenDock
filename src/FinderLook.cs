@@ -18,6 +18,44 @@ namespace OpenDock
     {
         const string TagPrefix = "::tag:";
         const string RecentsLocation = "::recents";
+        const string PhotosLocation = "::photos";
+
+        static readonly HashSet<string> PhotoTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".heic", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".dng", ".cr2", ".nef", ".arw" };
+
+        // Photos: every picture in your Pictures folders (Camera Roll and Screenshots too) and OneDrive's, newest to
+        // arrive first, as one grid -- the way the Photos app shows a library. The latest 800 are shown.
+        static List<Entry> PhotoEntries()
+        {
+            var found = new List<FileInfo>();
+            try
+            {
+                var roots = new List<string> { Environment.GetFolderPath(Environment.SpecialFolder.MyPictures) };
+                string od = Environment.GetEnvironmentVariable("OneDrive");
+                if (!string.IsNullOrEmpty(od)) roots.Add(System.IO.Path.Combine(od, "Pictures"));
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var root in roots.Where(r => !string.IsNullOrEmpty(r) && Directory.Exists(r) && seen.Add(System.IO.Path.GetFullPath(r))))
+                {
+                    var stack = new Stack<Tuple<string, int>>(); stack.Push(Tuple.Create(root, 0));
+                    while (stack.Count > 0 && found.Count < 30000)
+                    {
+                        var cur = stack.Pop();
+                        try
+                        {
+                            var di = new DirectoryInfo(cur.Item1);
+                            foreach (var f in di.EnumerateFiles()) if (PhotoTypes.Contains(f.Extension) && (f.Attributes & FileAttributes.Hidden) == 0) found.Add(f);
+                            if (cur.Item2 < 6) foreach (var d in di.EnumerateDirectories()) if ((d.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) == 0) stack.Push(Tuple.Create(d.FullName, cur.Item2 + 1));
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch (Exception ex) { App.Log(ex); }
+            var list = new List<Entry>();
+            foreach (var f in found.OrderByDescending(x => x.CreationTime).Take(800))
+                list.Add(new Entry { Name = f.Name, Path = f.FullName, Kind = f.Extension.TrimStart('.').ToUpperInvariant() + " file", Modified = f.LastWriteTime.ToString("g"), When = f.LastWriteTime,
+                    Added = f.CreationTime, AddedText = f.CreationTime.ToString("g"), Bytes = f.Length, SizeText = Size(f.Length) });
+            return list;
+        }
 
         // The files you opened lately, newest first (Windows keeps a shortcut to each in your Recent folder).
         static List<Entry> RecentEntries()
@@ -68,6 +106,7 @@ namespace OpenDock
             if (p == null) return "";
             if (p == AppsLocation) return "Applications";
             if (p == RecentsLocation) return "Recents";
+            if (p == PhotosLocation) return "Photos";
             int tag = TagOf(p);
             if (tag >= 0) return FolderLook.Names[tag];
             return p;

@@ -336,7 +336,7 @@ namespace OpenDock
         {
             bool lightInk = (Theme.Dark || IconLook.OneColor) && !brightBehind;   // white text, unless the wallpaper behind is bright
             fg = lightInk ? Brushes.White : Theme.B("#E6000000");
-            dim = lightInk ? Theme.B("#B3FFFFFF") : Theme.B("#8C000000");
+            dim = lightInk ? Theme.B("#E6FFFFFF") : Theme.B("#D9000000");
             body.Children.Clear();
             hourHand = minuteHand = secondHand = null;
             FrameworkElement c;

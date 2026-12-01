@@ -301,6 +301,7 @@ namespace OpenDock
             int m = (int)Math.Ceiling(la) + 2;   // the rim pulls the scene from just outside the card into view
             byte[] px; int pw, ph;
             if (!Grab(x - m, y - m, w + 2 * m, h + 2 * m, out px, out pw, out ph)) return null;
+            Icons.BoxBlur(px, pw, ph, (int)Math.Round(6 * dpi), 3);   // cards carry text: a soft backdrop, so it reads
             return Lensed(px, pw, ph, new Rect(m, m, w, h), radiusPx, lh, la, dpi);
         }
 
@@ -357,7 +358,7 @@ namespace OpenDock
             bool want = darkInk ?? (was as bool? ?? !Theme.Dark);
             root.Tag = want ? "ink-dark" : "ink-light";
             Color fg = want ? Color.FromArgb(0xE6, 0, 0, 0) : Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF);
-            Color dim = want ? Color.FromArgb(0x8C, 0, 0, 0) : Color.FromArgb(0xA6, 0xFF, 0xFF, 0xFF);
+            Color dim = want ? Color.FromArgb(0xD9, 0, 0, 0) : Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF);   // (no grey text on glass: the "quiet" ink is nearly as strong as the main one)
             foreach (var pair in new[] { Tuple.Create("Fg", fg), Tuple.Create("MenuFg", fg), Tuple.Create("FgDim", dim), Tuple.Create("MenuFgDim", dim) })
             {
                 var b = root.Resources[pair.Item1] as SolidColorBrush;
@@ -640,7 +641,7 @@ namespace OpenDock
 
         // macOS 26's Control Center glass is clear and thick: barely frosted, a deep bend at the rim that magnifies
         // what's behind it, vivid colour, no rainbow fringe to speak of.
-        public const int FrostBlur = 2;                                   // box-blur radius (3 passes) of the capture
+        public const int FrostBlur = 6;                                   // box-blur radius (3 passes) of the capture: enough that text on top stays easy to read
         const double LensDepth = 1, LensPull = 1, Vibrancy = 1.5;    // on top of Liquid.Strength's rule
 
         // One tile's glass from the panel's capture (`px`, `k` capture px per DIP): its slice of the backdrop, bent, under the tint.
@@ -672,8 +673,8 @@ namespace OpenDock
             light = bright;
             string[] keys = { "CcFg", "CcDim", "CcInner", "CcTrack", "CcFill", "CcHover", "CcTint", "CcRow" };
             // the tint (index 6) is light: macOS 26's Control Center lets the backdrop through nearly untouched
-            string[] dark = { "#F2FFFFFF", "#B3FFFFFF", "#33FFFFFF", "#40FFFFFF", "#F2FFFFFF", "#14FFFFFF", "#38000000", "#1FFFFFFF" };
-            string[] pale = { "#E6000000", "#8C000000", "#17000000", "#21000000", "#80000000", "#0D000000", "#26000000", "#12000000" };   // light glass stays see-through
+            string[] dark = { "#F2FFFFFF", "#E6FFFFFF", "#33FFFFFF", "#40FFFFFF", "#F2FFFFFF", "#14FFFFFF", "#38000000", "#1FFFFFFF" };
+            string[] pale = { "#E6000000", "#D9000000", "#17000000", "#21000000", "#80000000", "#0D000000", "#26000000", "#12000000" };   // light glass stays see-through
             for (int i = 0; i < keys.Length; i++) Resources[keys[i]] = Theme.B(bright ? pale[i] : dark[i]);
             Resources["CcTint"] = Theme.Tint(bright ? pale[6] : dark[6]);   // the Liquid Glass slider
             // The rim catches light at the top-left and bottom-right corners; the sheen fades down from the top.

@@ -72,6 +72,8 @@ namespace OpenDock
         public static bool LockKey = true;          // Ctrl+Alt+Q opens GlassDock's lock screen (macOS: Ctrl+Cmd+Q)  // OpenDock's Mac-style lock screen, unlocked with Windows Hello
         public static bool AppSwitcher = true;     // Alt+Tab shows OpenDock's app switcher instead of Windows'
         public static int CornerTopLeft = 0, CornerTopRight = 0, CornerBottomLeft = 0, CornerBottomRight = 0;   // Hot Corners (HotCorners.Actions)
+        public static bool CustomDesktop = false;   // GlassDock draws the desktop icons (a Mac-style grid and right-click menu); Windows' own are switched off
+        public static bool DesktopIconsHidden = false;   // ...and they are all hidden
         public static bool VolumeHud = true;       // a Mac-style pill when the volume or brightness changes
         public static bool HideWindowsPopups = true;   // with banners on, Windows' own pop-up for each notification is switched off (one notification, not two)
         public static bool Banners = true;         // app notifications also appear as OpenDock banners at the top right
@@ -456,7 +458,7 @@ namespace OpenDock
                     {
                         Wallpaper.Load();
                         if (MenuBar != null) MenuBar.Place();
-                        Island.Place();
+                        Island.Place(); CustomDesktop.Place();
                         ReconcileDocks();
                         foreach (var dock in Docks) dock.Place();
                         if (Launchpad != null && Launchpad.IsOpen) Launchpad.Close2(null);
@@ -635,6 +637,7 @@ namespace OpenDock
             Safe("Notifications", Notify.Start);
             Safe("One notification", WindowsBanners.Start);
             Safe("Volume and brightness display", Hud.Start);
+            Safe("Desktop icons", CustomDesktop.Start);
             Safe("App switcher", AppSwitcher.Start);
             Safe("App effects", AppEffects.Start);
             Safe("Drag to tile", DragTile.Start);
@@ -826,6 +829,7 @@ namespace OpenDock
                 TrafficLights.Shutdown();
                 WindowCorners.Restore();   // every window Windows draws again as it was
                 WindowsBanners.Restore();  // every app's Windows pop-up as it was
+                CustomDesktop.RestoreWindows();  // Windows' own desktop icons back
                 foreach (var dock in Docks) if (dock.Bar != null) dock.Bar.Remove();
                 if (MenuBar != null) MenuBar.Bar.Remove();
                 if (Settings.HideTaskbar) Taskbar.Release(); else Taskbar.Restore();

@@ -38,7 +38,9 @@ namespace OpenDock
                         int vk = Marshal.ReadInt32(l);
                         bool win = Down(0x5B) || Down(0x5C), shift = Down(0x10);
                         // Print Screen (alone, with Alt or Win), Win+Shift+S (Snipping Tool), Win+Shift+R (screen recording)
-                        if (vk == 0x2C || (win && shift && (vk == 0x53 || vk == 0x52))) { keyUntil = DateTime.UtcNow.AddSeconds(8); Glass.Lift(true); }
+                        // (Win + Shift is enough, before S or R: the screen is taken the instant the last key goes down, and Windows needs a
+                        // frame to show the windows that were kept out of captures)
+                        if (vk == 0x2C || (win && shift)) { keyUntil = DateTime.UtcNow.AddSeconds(8); Glass.Lift(true); }
                     }
                 }
                 catch { }
@@ -47,8 +49,9 @@ namespace OpenDock
             hook = SetWindowsHookEx(13 /* WH_KEYBOARD_LL */, proc, GetModuleHandle(null), 0);
             // (the shortcuts are caught as they're pressed; this only notices a Snipping Tool window, a remote
             // session or a restarted window manager, so every 4 s is plenty)
-            poll = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
-            poll.Tick += delegate { Update(); WatchDwm(); };
+            poll = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            int ticks = 0;
+            poll.Tick += delegate { Update(); if (++ticks % 4 == 0) WatchDwm(); };
             poll.Start();
             Settings.Changed += Update;
             Update();
@@ -89,7 +92,7 @@ namespace OpenDock
                 bool always = Settings.ShowInCaptures;
                 bool remote = GetSystemMetrics(0x1000 /* SM_REMOTESESSION */) != 0;
                 bool key = DateTime.UtcNow < keyUntil, snipping = Snipping();
-                Glass.Lift(always || remote || key || snipping);
+                Glass.Lift(always || remote || key || snipping || RemoteTool());
             }
             catch (Exception ex) { App.Log(ex); }
         }
@@ -97,12 +100,30 @@ namespace OpenDock
         static bool Snipping()
         {
             bool open = false;
-            foreach (var p in Process.GetProcesses())
-            {
-                try { if (!open && Snippers.Contains(p.ProcessName) && p.MainWindowHandle != IntPtr.Zero) open = true; } catch { }
-                p.Dispose();
-            }
+            foreach (var name in Snippers)
+                foreach (var p in Process.GetProcessesByName(name))
+                {
+                    try { if (p.MainWindowHandle != IntPtr.Zero || name == "ScreenClippingHost") open = true; } catch { }
+                    p.Dispose();
+                }
             return open;
+        }
+
+        // Remote-control and streaming programs (Chrome Remote Desktop, Quick Assist, TeamViewer's session, AnyDesk,
+        // RustDesk, Parsec, Sunshine, VNC servers) take the screen from outside Windows' own Remote Desktop; while one is
+        // running the glass shows in what they send. (Any other tool: Settings > Desktop & Dock > "Always show GlassDock
+        // in screen sharing and remote control".)
+        static readonly string[] RemoteTools = { "remoting_host", "remoting_desktop", "QuickAssist", "TeamViewer_Desktop", "AnyDesk", "rustdesk", "parsecd", "sunshine", "tvnserver", "winvnc", "vncserver", "UltraVNC", "Splashtop", "SRManager", "LogMeIn", "ScreenConnect.ClientService", "ScreenConnect.WindowsClient" };
+        static bool RemoteTool()
+        {
+            foreach (var name in RemoteTools)
+            {
+                var found = Process.GetProcessesByName(name);
+                bool any = found.Length > 0;
+                foreach (var p in found) p.Dispose();
+                if (any) return true;
+            }
+            return false;
         }
     }
 }

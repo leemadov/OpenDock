@@ -23,7 +23,7 @@ namespace OpenDock
         readonly Grid content = new Grid { RenderTransformOrigin = new Point(0.5, 0.5) };
         readonly ScaleTransform zoom = new ScaleTransform(1, 1);
         readonly TextBox search = new TextBox();
-        readonly TextBlock hint = new TextBlock { Text = "Search", IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.FromArgb(150, 255, 255, 255)), FontSize = 14 };
+        readonly TextBlock hint = new TextBlock { Text = "Search", IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.FromArgb(235, 255, 255, 255)), FontSize = 14 };
         readonly StackPanel strip = new StackPanel { Orientation = Orientation.Horizontal };
         readonly TranslateTransform slide = new TranslateTransform();
         readonly StackPanel dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };

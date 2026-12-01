@@ -62,8 +62,8 @@ namespace OpenDock
             Width = PanelW + Pad * 2; Height = MaxH + Pad * 2; FontFamily = Theme.Font;
 
             var glass = new TextBlock { Text = "", FontFamily = Theme.Glyphs, FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
-            glass.SetResourceReference(TextBlock.ForegroundProperty, "FgDim");
-            hint.SetResourceReference(TextBlock.ForegroundProperty, "FgDim");
+            glass.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
+            hint.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
             box.FontSize = 22; box.Background = Brushes.Transparent; box.BorderThickness = new Thickness(0);
             box.SetResourceReference(ForegroundProperty, "Fg");
             box.SetResourceReference(TextBox.CaretBrushProperty, "Fg");

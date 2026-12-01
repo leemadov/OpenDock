@@ -767,6 +767,7 @@ namespace OpenDock
             var list = new List<SideEntry>
             {
                 new SideEntry { Name = "Recents", Glyph = "\uE823", Path = RecentsLocation },   // like macOS 26: Recents on top
+                new SideEntry { Name = "Photos", Glyph = "\uE91B", Path = PhotosLocation },
                 new SideEntry { Name = "Favorites", IsHeader = true },
                 new SideEntry { Name = "Applications", Glyph = "", Path = AppsLocation },
                 new SideEntry { Name = "Desktop", Glyph = "", Path = sf(Environment.SpecialFolder.DesktopDirectory) },
@@ -846,6 +847,7 @@ namespace OpenDock
             else if(entries.Count>0) restoreSelection=Selected();
             loadedPath=path;
             all=new List<Entry>(); entries.Clear();
+            if ((path == PhotosLocation) != photoGrid) { photoGrid = path == PhotosLocation; if (photoGrid) ApplyPhotoGrid(); else RestoreView(); }
             address.Text = LocationName(path);
             address.ToolTip = Virtual(path) ? LocationName(path) + " — enter a folder path to navigate" : path;
             back.IsEnabled = history.Count > 0; forward.IsEnabled = future.Count > 0;
@@ -864,6 +866,7 @@ namespace OpenDock
                 return;
             }
             if (TagOf(path) >= 0) { Fill(TaggedEntries(TagOf(path)), id); return; }
+            if (path == PhotosLocation) { Task.Run(() => PhotoEntries()).ContinueWith(t => { if (!t.IsFaulted) Fill(t.Result, id); }, TaskScheduler.FromCurrentSynchronizationContext()); return; }
             if (path == RecentsLocation) { Task.Run(() => RecentEntries()).ContinueWith(t => { if (!t.IsFaulted) Fill(t.Result, id); }, TaskScheduler.FromCurrentSynchronizationContext()); return; }
             string dir = path;
             bool showHidden = Settings.ShowHiddenFiles; int sort = Settings.FinderOrder;
@@ -1070,12 +1073,29 @@ namespace OpenDock
             ".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".xls", ".odt", ".rtf", ".3mf", ".stl", ".blend", ".epub", ".xps" };   // their own preview, as macOS shows
         static readonly HashSet<string> ownIcon = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".exe", ".lnk", ".url", ".msc", ".appref-ms", ".cpl", ".scr" };
 
+        // Photos: tight square pictures with no names, side by side, like the Photos app's library.
+        bool photoGrid;
+        void ApplyPhotoGrid()
+        {
+            SetView(false, false);   // (puts Columns / Gallery away first)
+            files.ItemContainerStyle = (Style)Application.Current.Resources["Bare"];
+            files.ItemTemplate = (DataTemplate)Application.Current.Resources["PhotoTile"];
+            files.Padding = new Thickness(6, 6, 6, 6);
+            viewButton.Background = Brushes.Transparent;
+        }
+
+        void RestoreView()
+        {
+            files.Padding = new Thickness(10, 8, 10, 8);
+            if (Settings.FinderGallery) SetGallery(false); else if (Settings.FinderColumns) SetColumns(false); else SetView(Settings.FinderListView, false);
+        }
+
         // an item's icon: macOS 26 folders in their tag colour, a file's own preview, or its type's icon
-        void LoadIcon(Entry e)
+        void LoadIcon(Entry e, int picturePx = 128)
         {
             string ext = System.IO.Path.GetExtension(e.Path);
             if (e.IsDir) e.Icon = FolderLook.Icon(e.Path);
-            else if (thumbs.Contains(ext)) Icons.Get(e.Path, false, i => e.Icon = i, 128, false);
+            else if (thumbs.Contains(ext)) Icons.Get(e.Path, false, i => e.Icon = i, picturePx, false);
             else if (ownIcon.Contains(ext)) Icons.Get(e.Path, false, i => e.Icon = i, 96);
             else Icons.Get(e.Path, false, i => e.Icon = i, 96, true, "ext" + ext);
         }
@@ -1092,7 +1112,7 @@ namespace OpenDock
             {
                 var e = en;
                 if (path == AppsLocation) { Icons.Get(e.Sub, false, i => e.Icon = i, 96); e.Sub = null; continue; }
-                LoadIcon(e);
+                LoadIcon(e, path == PhotosLocation ? 320 : 128);
             }
             if (selectAfterLoad != null)
             {
@@ -1898,6 +1918,7 @@ namespace OpenDock
             foreach (var screen in screens) display.Items.Add(screen.Device + (screen.Primary ? " (Main)" : ""));
             int selected = screens.FindIndex(s => s.Device == Settings.DisplayDevice);
             display.SelectedIndex = selected < 0 ? 0 : selected + 1;
+            AddSwitch(dock, "Use GlassDock's desktop icons and right-click menu (hide them all from the menu)", Settings.CustomDesktop, v => Settings.CustomDesktop = v);
             AddSwitch(dock, "Show Dock on every display", Settings.DockOnAllDisplays, v => Settings.DockOnAllDisplays = v);
             AddChoice(dock, "Menu bar / single Dock display", display, () => Settings.DisplayDevice = display.SelectedIndex == 0 ? "" : screens[display.SelectedIndex - 1].Device);
             AddSwitch(dock, "Live glass (hides windows from screen capture)", Settings.LiveGlass, v => Settings.LiveGlass = v);

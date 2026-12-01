@@ -264,7 +264,7 @@ namespace OpenDock
                 unlockPill.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (code) ShowKeypad(); else Unlock(); };
                 who.Children.Add(unlockPill);
                 hint.Text = "Use Windows Lock"; hint.FontSize = 12.5; hint.HorizontalAlignment = HorizontalAlignment.Center; hint.Margin = new Thickness(0, 12, 0, 0);
-                hint.Foreground = new SolidColorBrush(Color.FromArgb(170, 255, 255, 255)); hint.Cursor = Cursors.Hand; hint.Effect = soft;
+                hint.Foreground = new SolidColorBrush(Color.FromArgb(235, 255, 255, 255)); hint.Cursor = Cursors.Hand; hint.Effect = soft;
                 hint.MouseLeftButtonUp += (s, e) => { e.Handled = true; LockScreen.UseWindowsLock(); };
                 who.Children.Add(hint);
                 content.Children.Add(who);

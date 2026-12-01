@@ -450,6 +450,17 @@ namespace OpenDock
     </DataTemplate.Triggers>
   </DataTemplate>
 
+  <DataTemplate x:Key='PhotoTile'>
+    <Border x:Name='Ph' Width='198' Height='198' Margin='1' Background='#22808080' BorderThickness='0' BorderBrush='{DynamicResource Accent}' SnapsToDevicePixels='True'>
+      <Image Source='{Binding Icon}' Stretch='UniformToFill' RenderOptions.BitmapScalingMode='HighQuality'/>
+    </Border>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding='{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}' Value='True'>
+        <Setter TargetName='Ph' Property='BorderThickness' Value='3'/>
+      </DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+
   <DataTemplate x:Key='SideRow'>
     <Border x:Name='Bd' CornerRadius='6' Padding='8,5' Margin='8,1' Background='Transparent'>
       <StackPanel Orientation='Horizontal'>

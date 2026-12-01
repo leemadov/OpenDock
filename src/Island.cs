@@ -184,6 +184,9 @@ namespace OpenDock
             window.Update();
         }
 
+        // Diagnostics: a picture of the island as drawn (it stays out of screen capture), saved as island.png.
+        public static void Snapshot(string path) { if (window != null) window.Save(path); }
+
         public static void Refresh() { if (window != null && Settings.DynamicIsland) window.Update(); }
         public static void Place() { if (window != null && Settings.DynamicIsland) window.Place(); }
         public static void SetCovered(bool covered) { if (window != null) window.SetCovered(covered); }
@@ -222,6 +225,7 @@ namespace OpenDock
         // cursor thrown upward ends up. Nearly invisible, but solid enough for Windows to send it the mouse.
         readonly Border zone = new Border { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top };
         readonly Rectangle shape = new Rectangle { Fill = Brushes.Black };
+        readonly Rectangle shade = new Rectangle { IsHitTestVisible = false, Visibility = Visibility.Collapsed };   // opened up: the gradient over the glass, black at the top (the notch) easing clear below
         readonly Grid body = new Grid { ClipToBounds = true };
         readonly DispatcherTimer hoverIn = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
         readonly DispatcherTimer hoverOut = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
@@ -242,6 +246,7 @@ namespace OpenDock
             Width = Frame; Height = FrameH;
             FontFamily = Theme.Font; Foreground = Brushes.White;
             pill.Children.Add(shape);
+            pill.Children.Add(shade);
             pill.Children.Add(body);
             pill.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.35, Color = Colors.Black };
             zone.Child = pill;
@@ -256,7 +261,7 @@ namespace OpenDock
             alertEnd.Tick += delegate { alertEnd.Stop(); alertText = null; Update(); if (zone.IsMouseOver && !expanded) hoverIn.Start(); };
             pauseEnd.Tick += delegate { pauseEnd.Stop(); Update(); };
 
-            SourceInitialized += delegate { Native.MakeToolWindow(new WindowInteropHelper(this).Handle, true); };
+            SourceInitialized += delegate { var h = new WindowInteropHelper(this).Handle; Native.MakeToolWindow(h, true); Glass.Exclude(h); };   // (out of screen capture, so what is behind it can be taken for the glass)
             NowPlaying.Changed += Update;
             App.ForegroundChanged += OnForeground;
             Closed += delegate { NowPlaying.Changed -= Update; App.ForegroundChanged -= OnForeground; };
@@ -339,6 +344,7 @@ namespace OpenDock
                 body.Children.Add(content);
                 content.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { BeginTime = TimeSpan.FromMilliseconds(120) });
             }
+            ApplyGlass(size, radius, expanded && alertText == null);
             Morph(size, radius);
         }
 
@@ -351,6 +357,47 @@ namespace OpenDock
             pill.BeginAnimation(HeightProperty, new DoubleAnimation(to.Height, time) { EasingFunction = ease });
             shape.BeginAnimation(Rectangle.RadiusXProperty, new DoubleAnimation(radius, time) { EasingFunction = ease });
             shape.BeginAnimation(Rectangle.RadiusYProperty, new DoubleAnimation(radius, time) { EasingFunction = ease });
+            shade.BeginAnimation(Rectangle.RadiusXProperty, new DoubleAnimation(radius, time) { EasingFunction = ease });
+            shade.BeginAnimation(Rectangle.RadiusYProperty, new DoubleAnimation(radius, time) { EasingFunction = ease });
+        }
+
+        public void Save(string path)
+        {
+            try
+            {
+                double d = App.Dpi;
+                int w = (int)Math.Ceiling(pill.ActualWidth * d), h = (int)Math.Ceiling(pill.ActualHeight * d);
+                if (w < 2 || h < 2) return;
+                var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96 * d, 96 * d, PixelFormats.Pbgra32);
+                rtb.Render(pill);
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+                using (var f = System.IO.File.Create(path)) enc.Save(f);
+            }
+            catch (Exception ex) { App.Log(ex); }
+        }
+
+        // Opened up, the island is Liquid Glass like the macOS 26 demo: what's behind it, bent at its rim, under a
+        // dark gradient that is solid black where it meets the top of the screen and clears toward the bottom.
+        // Closed it stays a plain black pill, so it reads as part of the screen's edge.
+        void ApplyGlass(Size size, double radius, bool on)
+        {
+            if (!on || Glass.Lifted) { shape.Fill = Brushes.Black; shape.Stroke = null; shade.Visibility = Visibility.Collapsed; return; }
+            try
+            {
+                double d = App.Dpi, margin = 24;
+                double x0 = Left + (Frame - size.Width) / 2, y0 = Top + zone.Padding.Top;
+                double capX = x0 - margin, capY = Math.Max(0, y0 - margin), topPad = y0 - capY;
+                long sum = 0;
+                var shot = Glass.Behind((int)Math.Round(capX * d), (int)Math.Round(capY * d), (int)Math.Round((size.Width + 2 * margin) * d), (int)Math.Round((topPad + size.Height + margin) * d), GlassPanel.FrostBlur, ref sum, 1);
+                if (shot == null) throw new InvalidOperationException("no backdrop");
+                int pw = shot.PixelWidth, ph = shot.PixelHeight; var px = new byte[pw * ph * 4]; shot.CopyPixels(px, pw * 4, 0);
+                shape.Fill = GlassPanel.TileGlass(px, pw, ph, new Rect(margin, topPad, size.Width, size.Height), radius, d, Theme.Tint("#59000000"));
+                shape.Stroke = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(0x10, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0x70, 255, 255, 255), 1) }, new Point(0.5, 0), new Point(0.5, 1));
+                shape.StrokeThickness = 1;
+                shade.Fill = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0), new GradientStop(Color.FromArgb(0xF2, 0, 0, 0), 0.26), new GradientStop(Color.FromArgb(0x59, 0, 0, 0), 1) }, new Point(0.5, 0), new Point(0.5, 1));
+                shade.Visibility = Visibility.Visible;
+            }
+            catch { shape.Fill = Brushes.Black; shape.Stroke = null; shade.Visibility = Visibility.Collapsed; }
         }
 
         // ---------- views ----------
@@ -375,7 +422,7 @@ namespace OpenDock
             var g = new Grid { Margin = new Thickness(16, 0, 16, 0) };
             var time = Label(DateTime.Now.ToString("t"), 15, FontWeights.SemiBold, Colors.White);
             time.HorizontalAlignment = HorizontalAlignment.Left; time.VerticalAlignment = VerticalAlignment.Center;
-            var date = Label(DateTime.Now.ToString("ddd, MMM d"), 13, FontWeights.Normal, Color.FromArgb(0xA6, 0xFF, 0xFF, 0xFF));
+            var date = Label(DateTime.Now.ToString("ddd, MMM d"), 13, FontWeights.Normal, Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF));
             date.HorizontalAlignment = HorizontalAlignment.Right; date.VerticalAlignment = VerticalAlignment.Center;
             g.Children.Add(time); g.Children.Add(date);
             return g;
@@ -407,7 +454,7 @@ namespace OpenDock
             top.Children.Add(wave);
             var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
             var title = Label(NowPlaying.Title, 15, FontWeights.SemiBold, Colors.White); title.TextTrimming = TextTrimming.CharacterEllipsis;
-            var artist = Label(NowPlaying.Artist ?? "", 13, FontWeights.Normal, Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)); artist.TextTrimming = TextTrimming.CharacterEllipsis;
+            var artist = Label(NowPlaying.Artist ?? "", 13, FontWeights.Normal, Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF)); artist.TextTrimming = TextTrimming.CharacterEllipsis;
             words.Children.Add(title);
             if (!string.IsNullOrEmpty(NowPlaying.Artist)) words.Children.Add(artist);
             top.Children.Add(words);

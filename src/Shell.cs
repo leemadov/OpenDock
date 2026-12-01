@@ -536,7 +536,29 @@ namespace OpenDock
                 else if (args != null) Process.Start(new ProcessStartInfo(target, args) { UseShellExecute = true });
                 else Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
             }
-            catch (Exception ex) { Sheet.Tell(null, "GlassDock", ex.Message); }
+            catch (Exception ex)
+            {
+                // "The system cannot find the file specified" for a file that is there: Windows' default app for that
+                // type is missing or broken (an update left the Photos app unable to start). Pictures and videos open in
+                // GlassDock's own viewer; anything else asks Windows which app to use.
+                var win = ex as System.ComponentModel.Win32Exception;
+                bool noHandler = win != null && (win.NativeErrorCode == 2 || win.NativeErrorCode == 1155 || win.NativeErrorCode == 1156);
+                if (noHandler && args == null && !target.StartsWith("app:") && File.Exists(target)) { if (!NoHandler(target)) Sheet.Tell(null, "GlassDock", "Windows has no working app set to open this kind of file. Right-click it in Finder and choose Open With…"); return; }
+                Sheet.Tell(null, "GlassDock", ex.Message);
+            }
+        }
+
+        static readonly HashSet<string> Viewable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ico", ".heic", ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".pdf" };
+
+        static bool NoHandler(string file)
+        {
+            try
+            {
+                if (Viewable.Contains(Path.GetExtension(file))) { if (QuickLook.IsOpen) QuickLook.Follow(file); else QuickLook.Toggle(null, file); return true; }
+                Process.Start("rundll32.exe", "shell32.dll,OpenAs_RunDLL " + Quote(new[] { file }));   // Windows' own "How do you want to open this file?"
+                return true;
+            }
+            catch (Exception ex) { App.Log(ex); return false; }
         }
 
         public static void Shell(string uri) { try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); } catch { } }

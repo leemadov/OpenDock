@@ -158,7 +158,8 @@ namespace OpenDock
         // Diagnostics (a message to the running GlassDock): the pill is shown and a picture of it saved as hud.png.
         public static void Demo()
         {
-            try { System.IO.File.WriteAllText(System.IO.Path.Combine(Settings.DataDir, "hud.txt"), "last shown: " + lastShown); } catch { }
+            try { System.IO.File.WriteAllText(System.IO.Path.Combine(Settings.DataDir, "hud.txt"), "last shown: " + lastShown + Environment.NewLine + CustomDesktop.Describe()); } catch { }
+            Island.Snapshot(System.IO.Path.Combine(Settings.DataDir, "island.png"));
             if (win == null || !win.IsUp) Show(false, 0.62, false);   // (already showing a real change: that is what gets saved)
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
             t.Tick += delegate { t.Stop(); if (win != null) win.Save(System.IO.Path.Combine(Settings.DataDir, "hud.png")); };
