@@ -13,7 +13,8 @@ namespace OpenDock
     // A window keeps its cut-out after the program that made it has gone, and a cut-out made for one size would clip the
     // window if it were enlarged. So every window this touches is written down (rounded.txt), put back the moment
     // the setting is turned off or GlassDock quits, and any a crashed GlassDock left behind are put back at the next start.
-    // Windows that are maximized, full screen, run as administrator, or aren't ordinary app windows are left alone.
+    // Windows that are maximized, full screen, run as administrator, or aren't ordinary app windows are left alone,
+    // and so are Chromium / Electron apps, whose windows Windows can't clip to a shape (they keep Windows' own 8 px corners).
     // Rounding takes a window's drop shadow with it and its edge isn't smoothed; the radius slider at 8 turns all of it off.
     static class WindowCorners
     {
@@ -46,7 +47,7 @@ namespace OpenDock
             Native.SetWinEventHook(0x0016, 0x0017, IntPtr.Zero, onChange, 0, 0, 2);   // minimized / restored
             settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(12) };
             settle.Tick += delegate { settle.Stop(); var now = dirty.ToList(); dirty.Clear(); foreach (var h in now) One(h); };
-            sweep = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };   // windows that never announced themselves
+            sweep = new DispatcherTimer { Interval = TimeSpan.FromSeconds(0.75) };   // windows that never announced themselves
             sweep.Tick += delegate { Sweep(); };
             sweep.Start();
             Settings.Changed += Sweep;
@@ -89,6 +90,10 @@ namespace OpenDock
                 DateTime until;
                 if (leaveAlone.TryGetValue(h, out until)) { if (DateTime.UtcNow < until) return; leaveAlone.Remove(h); }
                 if (!TrafficLights.Candidate(h) || Native.IsZoomed(h)) { Clear(h); return; }
+                // Chromium and Electron apps (Chrome, Opera, Claude, ChatGPT...) draw into a DirectComposition surface
+                // (WS_EX_NOREDIRECTIONBITMAP) that Windows doesn't clip to a window shape: the cut-out would do nothing
+                // there except switch off the rounding Windows itself gives them. They keep Windows' own corners.
+                if ((Native.GetWindowLong(h, Native.GWL_EXSTYLE) & 0x00200000) != 0) { Clear(h); return; }
                 Native.RECT wr, fr;
                 if (!Native.GetWindowRect(h, out wr)) return;
                 if (Native.DwmGetWindowAttribute(h, 9, out fr, 16) != 0) fr = wr;
@@ -102,11 +107,12 @@ namespace OpenDock
                     // and an app that does it over and over is left alone for a minute instead of fought with
                     if (HasOurShape(h, fr.Right - fr.Left, fr.Bottom - fr.Top)) return;
                     var times = resets.ContainsKey(h) ? resets[h] : (resets[h] = new List<DateTime>());
-                    times.RemoveAll(t => (DateTime.UtcNow - t).TotalSeconds > 5);
+                    times.RemoveAll(t => (DateTime.UtcNow - t).TotalSeconds > 3);
                     times.Add(DateTime.UtcNow);
-                    if (times.Count > 6) { leaveAlone[h] = DateTime.UtcNow.AddSeconds(60); times.Clear(); Clear(h); return; }
+                    if (times.Count > 10) { leaveAlone[h] = DateTime.UtcNow.AddSeconds(8); times.Clear(); Clear(h); return; }
                 }
-                int r1 = 2; int b1 = unchecked((int)0xFFFFFFFE);
+                if (Docked(h, fr)) { Clear(h); return; }   // maximized, full screen or snapped to the screen's edges: square, like Windows draws it
+                int b1 = unchecked((int)0xFFFFFFFE);
                 int round = 1; Native.DwmSetWindowAttribute(h, 33, ref round, 4);          // no Windows rounding: it would show as a fringe
                 Native.DwmSetWindowAttribute(h, 34, ref b1, 4);                           // no Windows outline
                 var rgn = Native.CreateRoundRectRgn(fr.Left - wr.Left, fr.Top - wr.Top, fr.Right - wr.Left + 1, fr.Bottom - wr.Top + 1, d, d);
@@ -116,6 +122,25 @@ namespace OpenDock
                 if (first) Save();
             }
             catch (Exception ex) { App.Log(ex); }
+        }
+
+        // A window pressed against the screen's edges (maximized, full screen, snapped to a half or a corner) isn't floating:
+        // rounding it would cut the screen's own corners out of it.
+        static IList<Sys.Display> screens; static DateTime screensAt;   // the displays, looked up at most once a second
+        static bool Docked(IntPtr h, Native.RECT fr)
+        {
+            if (screens == null || (DateTime.UtcNow - screensAt).TotalSeconds > 1) { screens = Sys.Screens(); screensAt = DateTime.UtcNow; }
+            var mon = Native.MonitorFromWindow(h, 2);
+            var screen = screens.FirstOrDefault(x => x.Monitor == mon);
+            if (screen == null) return false;
+            const int tol = 3;
+            Func<int, int, int, bool> near = (v, a, b) => Math.Abs(v - a) <= tol || Math.Abs(v - b) <= tol;
+            int edges = 0;
+            if (near(fr.Left, screen.Bounds.Left, screen.Work.Left)) edges++;
+            if (near(fr.Top, screen.Bounds.Top, screen.Work.Top)) edges++;
+            if (near(fr.Right, screen.Bounds.Right, screen.Work.Right)) edges++;
+            if (near(fr.Bottom, screen.Bounds.Bottom, screen.Work.Bottom)) edges++;
+            return edges >= 2;
         }
 
         // Does the window have a cut-out of the size it should (its visible frame)?

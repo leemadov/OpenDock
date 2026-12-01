@@ -153,8 +153,9 @@ void LensRow(const std::uint8_t* src, std::uint8_t* dst, int sw, int sh, int w,
         if (-sd < height)
         {
             const double x = 1 + std::min(sd, 0.0) / height;
-            const double d = lens.falloff > 0 ? std::pow(x, lens.falloff) * lens.amount
+            double d = lens.falloff > 0 ? std::pow(x, lens.falloff) * lens.amount
                 : (0.6 * (1 - std::sqrt(std::max(0.0, 1 - x * x))) + 0.4 * x * x) * lens.amount;
+            { const double x2 = x * x, x4 = x2 * x2; d += 0.18 * lens.amount * x4 * x4 * x2; }   // event horizon: a very slight extra pull at the rim
             double gx, gy;
             Gradient(ux, uy, hx, hy, gradRadius, gx, gy);
             rimX = x;

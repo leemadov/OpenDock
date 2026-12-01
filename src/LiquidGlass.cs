@@ -32,6 +32,8 @@ namespace OpenDock
         // a glint runs where the curve leaves the flat top, and the very edge glows (glass seen edge-on).
         // `glint` scales that glint: on a long bar it is a fine line; on a small tile its curved corners squeeze it into
         // two bright spots, so icons go without.
+        const double Horizon = 0.18;   // the extra pull at the very rim, as a share of the bend (very slight)
+
         public static BitmapSource Lens(byte[] src, int sw, int sh, Rect r, double radius, double height, double amount, bool dispersion, double depth = 0, double saturation = 1.5, double bevel = 0, double glint = 1, double falloff = 0)
         {
             return RenderLens(src, sw, sh, r, radius, height, amount, dispersion, depth, saturation, bevel, glint, falloff, true);
@@ -71,6 +73,9 @@ namespace OpenDock
                         // centre (x^falloff) -- the iPhone's round keys, with no sudden ring inside the glass
                         double d = falloff > 0 ? (falloff == 2.5 ? x * x * Math.Sqrt(x) : falloff == 2 ? x * x : Math.Pow(x, falloff)) * amount
                             : (0.6 * (1 - Math.Sqrt(Math.Max(0, 1 - x * x))) + 0.4 * x * x) * amount;
+                        // Event horizon: right at the rim the backdrop is pulled a very little harder, like light bending
+                        // round a black hole -- a faint extra stretch in the last few pixels, nothing further in
+                        double x2 = x * x, x4 = x2 * x2; d += Horizon * amount * x4 * x4 * x2;
                         double gx, gy;
                         GradRoundRect(ux, uy, hx, hy, gradRadius, out gx, out gy);
                         rimX = x; nx = gx; ny = gy;

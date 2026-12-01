@@ -68,6 +68,19 @@ namespace OpenDock
             Sweep();
         }
 
+        // Diagnostics: every light's picture of its title bar (what it shows under the lights), saved as lights-*.png beside
+        // a lights.txt that says where each is and what state it is in.
+        public static void Dump()
+        {
+            try
+            {
+                var lines = new List<string>();
+                foreach (var pair in shown) lines.Add(pair.Value.Describe(pair.Key, System.IO.Path.Combine(Settings.DataDir, "lights-" + pair.Key.ToInt64() + ".png")));
+                System.IO.File.WriteAllLines(System.IO.Path.Combine(Settings.DataDir, "lights.txt"), lines.ToArray());
+            }
+            catch (Exception ex) { App.Log(ex); }
+        }
+
         public static void Shutdown() { foreach (var w in shown.Values.ToList()) w.Close(); shown.Clear(); }
 
         // Which windows get lights: visible app windows with their own caption buttons -- not GlassDock's (they have
@@ -134,6 +147,15 @@ namespace OpenDock
                 try { found = HitScan(h, fr); } catch { }
                 if (found == null) try { found = FromTitleBar(h, fr); } catch { }
                 if (found == null) try { found = Buttons(h, fr); } catch { }
+                // the window's answers to the mouse can cover less than its buttons really do (Paint's are 46 px wide but
+                // answer over about 34): when the run is narrower than three standard buttons, the buttons themselves are
+                // measured, and the wider of the two wins so no part of the real buttons is left showing
+                if (found != null)
+                {
+                    uint wd = GetDpiForWindow(h); double wk = (wd == 0 ? 96 : wd) / 96.0;
+                    if (found.Value.Width < 3 * 46 * wk * 0.92)
+                        try { var wide = ButtonsByTree(h, fr); if (wide != null && wide.Value.Width > found.Value.Width + 4 && wide.Value.Width <= 3 * 46 * wk + 6) found = wide; } catch { }
+                }
                 ui.BeginInvoke(new Action(() =>
                 {
                     probing.Remove(h);
@@ -160,6 +182,31 @@ namespace OpenDock
                     lw.Follow();
                 }));
             });
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+
+        // The caption buttons as the window's accessibility tree lists them (Minimize / Maximize / Restore / Close), wherever
+        // other windows lie: their true edges, for apps whose mouse answers cover less than the buttons. Not asked of
+        // Chromium / Electron windows (looking into one makes the app build its whole accessibility tree).
+        static Rect? ButtonsByTree(IntPtr h, Native.RECT fr)
+        {
+            var cls = new System.Text.StringBuilder(64); GetClassName(h, cls, 64);
+            if (cls.ToString().StartsWith("Chrome_WidgetWin", StringComparison.OrdinalIgnoreCase)) return null;
+            uint dpi = GetDpiForWindow(h); double k = (dpi == 0 ? 96 : dpi) / 96.0;
+            var all = AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+            Rect? u = null; int n = 0;
+            foreach (AutomationElement e in all)
+            {
+                string id = e.Current.AutomationId;
+                if (id != "Minimize" && id != "Maximize" && id != "Restore" && id != "Close") continue;
+                var b = e.Current.BoundingRectangle;
+                if (b.IsEmpty || b.Width < 16 || b.Height < 16 || b.Height > 70 * k || b.Top > fr.Top + 24 * k || b.Right > fr.Right + 4 || b.Right < fr.Right - 400 * k) continue;
+                u = u == null ? b : Rect.Union(u.Value, b); n++;
+            }
+            if (u == null || n < 3 || u.Value.Right < fr.Right - 30) return null;
+            var r = u.Value;
+            return new Rect(r.Left - fr.Right, r.Top - fr.Top, r.Width, r.Height);
         }
 
         static Rect? Buttons(IntPtr h, Native.RECT fr)
@@ -472,9 +519,10 @@ namespace OpenDock
         FrameworkElement green;
         readonly System.Windows.Threading.DispatcherTimer hold = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
         readonly System.Windows.Threading.DispatcherTimer rest = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
-        readonly System.Windows.Threading.DispatcherTimer watch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        readonly System.Windows.Threading.DispatcherTimer watch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         readonly System.Windows.Threading.DispatcherTimer resample = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
         readonly System.Windows.Threading.DispatcherTimer shrink = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1600) };
+        EventHandler onSystem; Microsoft.Win32.PowerModeChangedEventHandler onPower; Microsoft.Win32.SessionSwitchEventHandler onSession;
         IntPtr monitor;
         public bool Gone { get; private set; }
         public int Misses;          // lookups in a row that found no buttons (the window busy or mid-animation)
@@ -498,7 +546,7 @@ namespace OpenDock
         {
             if (suspended == on) return;
             suspended = on;
-            if (on) Conceal(); else Follow();
+            if (on) Conceal(); else { patch.Background = null; lastBar = null; lastHash = 0; sampled = DateTime.MinValue; Follow(); }   // back from resting: a fresh picture of the title bar first
         }
 
         // Hidden until the buttons have been found again (their place has changed).
@@ -544,7 +592,7 @@ namespace OpenDock
             if (on) CompositionTarget.Rendering += OnFrame; else { CompositionTarget.Rendering -= OnFrame; Follow(); }
         }
         void OnFrame(object s, EventArgs e) { if (Gone || !Native.IsWindow(target)) Tracking(false); else Follow(); }
-        protected override void OnClosed(EventArgs e) { Gone = true; resample.Stop(); watch.Stop(); base.OnClosed(e); }
+        protected override void OnClosed(EventArgs e) { Gone = true; Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= onSystem; Microsoft.Win32.SystemEvents.PowerModeChanged -= onPower; Microsoft.Win32.SystemEvents.SessionSwitch -= onSession; resample.Stop(); watch.Stop(); base.OnClosed(e); }
 
         public LightsWindow(IntPtr target, Rect area, bool zoomed)
         {
@@ -599,8 +647,14 @@ namespace OpenDock
             resample.Tick += delegate { resample.Stop(); sampled = DateTime.MinValue; Follow(); };
             // keeps looking at the title bar under the lights (its colour changes: active / inactive, a tab, a theme)
             // the front window's title bar twice a second (it changes most: hover, tabs, focus); the rest every 3 s
-            watch.Tick += delegate { if (!Gone && shownOnce && !concealed && !tracking && !suspended && !NeedsProbe && (active || (DateTime.UtcNow - sampled).TotalSeconds > 3)) Follow(); };
+            watch.Tick += delegate { if (!Gone && shownOnce && !concealed && !tracking && !suspended && !NeedsProbe && (active || (DateTime.UtcNow - sampled).TotalSeconds > 1.5)) Follow();
+                if (lastBar != null && (DateTime.UtcNow - refreshed).TotalSeconds > 6)   // a fresh brush now and then: a layered window that went black after a graphics reset paints itself again
+                { refreshed = DateTime.UtcNow; var b = new ImageBrush(lastBar) { Stretch = Stretch.Fill }; b.Freeze(); patch.Background = b; } };
             watch.Start();
+            // after a display change, sleep or unlock the picture is taken again (and the layered window painted anew)
+            Action again = () => Dispatcher.BeginInvoke(new Action(() => { if (!Gone) { lastHash = 0; sampled = DateTime.MinValue; refreshed = DateTime.MinValue; } }));
+            onSystem = (s, e) => again(); onPower = (s, e) => again(); onSession = (s, e) => again();
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += onSystem; Microsoft.Win32.SystemEvents.PowerModeChanged += onPower; Microsoft.Win32.SystemEvents.SessionSwitch += onSession;
             RenderOptions.SetBitmapScalingMode(patch, BitmapScalingMode.NearestNeighbor);
             patch.Child = row;
             patch.HorizontalAlignment = HorizontalAlignment.Right; patch.VerticalAlignment = VerticalAlignment.Top;
@@ -624,7 +678,7 @@ namespace OpenDock
         // The buttons were found (again): a fresh picture of the title bar before the lights show.
         public void Set(Rect a, bool z)
         {
-            area = a; zoomed = z; Misses = 0; NeedsProbe = false;
+            area = a; zoomed = z; Misses = 0; NeedsProbe = false; leftChecked = false;
             patch.Background = null; lastHash = 0; sampled = DateTime.MinValue;
             Follow();
         }
@@ -717,15 +771,49 @@ namespace OpenDock
             // dragged, resized or animated (it's tried again shortly). When something else is over that spot (a menu,
             // a tooltip, another window) or part of it is off the screen, the window is asked to draw itself instead.
             if (tracking || (DateTime.UtcNow - moved).TotalMilliseconds < 450) { sampled = DateTime.UtcNow.AddMilliseconds(-700); resample.Stop(); resample.Start(); return; }
-            if (Glass.Lifted || !Settings.LiveGlass || Covered(x, y, w, h) || !OnScreen(x, y, w, h)) { PrintSample(x, y, w, h); return; }   // (shown in captures, the screen would show the patch itself)
+            if (Glass.Lifted || !Settings.LiveGlass || Covered(x, y, w, h) || !OnScreen(x, y, w, h)) { PrintSample(x, y, w, h); return; }
+            lastSource = "screen";   // (shown in captures, the screen would show the patch itself)
             try
             {
+                if (!leftChecked && WidenIfInk(x, y, h)) return;
                 var img = Icons.CaptureScreen(x, y, w, h);
                 int W = img.PixelWidth, H = img.PixelHeight;
                 var px = new byte[W * 4 * H]; img.CopyPixels(px, W * 4, 0);
                 Process(px, W, H, false, false);
             }
             catch { }
+        }
+
+        // Some apps' buttons answer the mouse over less than they cover (Opera, Paint). The lights are sized to what
+        // answers; if that is less than three standard buttons (46 px each) and the part that would be missing still
+        // shows ink -- the minimize button's dash -- the lights are widened to the standard width, once per lookup.
+        bool leftChecked;
+        bool WidenIfInk(int x, int y, int h)
+        {
+            leftChecked = true;
+            double k = k0();
+            int std = (int)Math.Round(3 * 46 * k), have = (int)Math.Round(area.Width);
+            int missing = std - have;
+            if (missing < 4 || missing > 70 * k || h < 6) return false;
+            int strip = missing + 4;
+            if (x - strip < 0 || !OnScreen(x - strip, y, strip, h)) return false;
+            var img = Icons.CaptureScreen(x - strip, y, strip, h);
+            int W = img.PixelWidth, H = img.PixelHeight;
+            var px = new byte[W * 4 * H]; img.CopyPixels(px, W * 4, 0);
+            int ink = 0;
+            for (int r = 2; r < H - 2; r++)
+            {
+                var row = new int[W];
+                for (int c = 0; c < W; c++) row[c] = px[r * W * 4 + c * 4 + 2];
+                var sorted = (int[])row.Clone(); Array.Sort(sorted);
+                int med = sorted[W / 2];
+                for (int c = 0; c < W; c++) if (Math.Abs(row[c] - med) > 60) ink++;
+            }
+            if (ink < 6) return false;
+            area = new Rect(area.X - missing, area.Y, std, area.Height);
+            lastHash = 0; sampled = DateTime.MinValue;
+            Follow();
+            return true;
         }
 
         // The window draws itself into a picture (works when it's covered), off the UI thread -- an app that's slow
@@ -743,7 +831,7 @@ namespace OpenDock
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     printing = false; printed = DateTime.UtcNow;
-                    if (!Gone && px != null) { Process(px, w, h, true, true); Follow(); }
+                    if (!Gone && px != null) { lastSource = "print"; Process(px, w, h, true, true); Follow(); }
                 }));
             });
         }
@@ -777,6 +865,7 @@ namespace OpenDock
         // pictures that don't look like a title bar even when there's nothing under the lights yet.
         long lastHash;
         bool edgeTop, edgeRight;   // the patch meets the window's top / right edge (its outline is in the picture)
+        int blackSeen; BitmapSource lastBar; DateTime refreshed = DateTime.UtcNow;
         bool lastWasBlack;   // the title bar really is black (seen on screen): black pictures of it are fine
         void Process(byte[] px, int W, int H, bool strict, bool printed)
         {
@@ -785,8 +874,10 @@ namespace OpenDock
             // A picture that's mostly pure black is a failed one -- the window couldn't draw itself (many apps can't,
             // when asked to), or the screen came back black after a heavy task -- unless the title bar really is
             // black, which a picture straight off the screen shows first. Keep the last good one instead.
+            // (a black picture is believed only when the screen shows it three times in a row)
             bool black = Glass.BlackShare(px) > 0.5;
-            if (black && !lastWasBlack && (printed || !first)) return;
+            if (black && !lastWasBlack && (printed || ++blackSeen < 3)) return;
+            if (!black) blackSeen = 0;
             if (!printed) lastWasBlack = black;
             var bg = new int[H * 3];
             var odd = new bool[W * H];
@@ -846,13 +937,24 @@ namespace OpenDock
             lastHash = hash;
             var bar = BitmapSource.Create(W, H, 96, 96, PixelFormats.Bgra32, null, px, stride); bar.Freeze();
             var brush = new ImageBrush(bar) { Stretch = Stretch.Fill }; brush.Freeze();
-            patch.Background = brush;
+            patch.Background = brush; lastBar = bar;
             bool lightBar = lum / H > 3 * 128;
             for (int i = 0; i < 3; i++) dots[i].Stroke = new SolidColorBrush(lightBar ? Color.FromArgb(40, 0, 0, 0) : Color.FromArgb(50, 255, 255, 255));
             grayOff = lightBar ? Color.FromRgb(0xDD, 0xDD, 0xDF) : Color.FromRgb(0x5A, 0x5A, 0x5E);
         }
 
-        int lastX, lastY, lastW, lastH;
+        int lastX, lastY, lastW, lastH; string lastSource = "";
+
+        public string Describe(IntPtr t, string png)
+        {
+            try
+            {
+                if (lastBar != null) using (var f = System.IO.File.Create(png)) { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(lastBar)); e.Save(f); }
+            }
+            catch { }
+            return string.Format("{0} patch={1},{2} {3}x{4} concealed={5} suspended={6} needsProbe={7} misses={8} active={9} black={10} hasPicture={11} sampledAgo={12:N1}s source={13}",
+                t.ToInt64(), lastX, lastY, lastW, lastH, concealed, suspended, NeedsProbe, Misses, active, lastWasBlack, lastBar != null, (DateTime.UtcNow - sampled).TotalSeconds, lastSource);
+        }
         DateTime moved = DateTime.MinValue;
 
         // Is any other window (or menu, or tooltip) over this part of the screen, above the target in the stack?
@@ -862,6 +964,7 @@ namespace OpenDock
             for (var o = Native.GetWindow(target, 3 /* GW_HWNDPREV */); o != IntPtr.Zero && n < 400; o = Native.GetWindow(o, 3), n++)
             {
                 if (o == hwnd || !Native.IsWindowVisible(o) || Native.IsCloaked(o)) continue;
+                if (IsIsland(o)) continue;   // the Island's window is a big, almost entirely clear frame: it isn't over the title bar
                 Native.RECT r;
                 if (!Native.GetWindowRect(o, out r) || r.Right <= x || r.Left >= x + w || r.Bottom <= y || r.Top >= y + h) continue;
                 // click-through overlays and windows kept out of screen pictures (GlassDock's own) don't get in the picture's way
@@ -869,6 +972,16 @@ namespace OpenDock
                 return true;
             }
             return false;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+        static readonly uint self = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+        static bool IsIsland(IntPtr o)
+        {
+            uint pid; Native.GetWindowThreadProcessId(o, out pid);
+            if (pid != self) return false;
+            var t = new System.Text.StringBuilder(32); GetWindowText(o, t, 32);
+            return t.ToString() == "GlassDock Island";
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr h, out uint affinity);

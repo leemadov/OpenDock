@@ -560,6 +560,7 @@ namespace OpenDock
             uint taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
             uint shellHook = Native.RegisterWindowMessage("SHELLHOOK");
             uint snapshot = Native.RegisterWindowMessage("OpenDockSnapshot");
+            uint lightsDump = Native.RegisterWindowMessage("OpenDockLightsDump");
             uint lockMsg = Native.RegisterWindowMessage("OpenDockLock");
             uint macAccent = Native.RegisterWindowMessage("OpenDockMacAccent");
             uint macRestore = Native.RegisterWindowMessage("OpenDockMacRestore");
@@ -573,6 +574,7 @@ namespace OpenDock
                 if (m == macAccent) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => { try { MacSetup.Apply(MacSetup.Steps().Where(x => x.Key == "accent"), null); } catch (Exception ex) { Log(ex); } })); }
                 if (m == macRestore) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => { try { MacSetup.Restore(); } catch (Exception ex) { Log(ex); } })); }
                 if (m == 0x004A /* WM_COPYDATA */) { var folder = FinderDefault.Received(l); if (folder != null) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => FinderDefault.Open(folder))); return (IntPtr)1; } }
+                if (m == lightsDump) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(TrafficLights.Dump), DispatcherPriority.Background); }   // (for diagnosing: each light's title-bar picture saved)
                 if (m == snapshot) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(SnapshotDocks), DispatcherPriority.Background); }
                 if (m == taskbarCreated) Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
                 {
