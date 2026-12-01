@@ -179,7 +179,7 @@ namespace OpenDock
             Circle(3, 2, "\uEC15", "Cast to a display", delegate { Dismiss(true); Native.SendKeys(0x5B, 0x4B); });
 
             displayTile = SliderTile(3, "Display", "\uEC8A", "\uE706", out brightness);
-            brightness.Changed += v => Brightness.Write((int)Math.Round(v * 100));
+            brightness.Changed += v => { Brightness.Write((int)Math.Round(v * 100)); Hud.Brightness((int)Math.Round(v * 100)); };
             SliderTile(4, "Sound", "\uE993", "\uE995", out volume);
             volume.Changed += v => { Sys.SetVolume(true, (float)v); if (Sys.GetMute(true) && v > 0) { Sys.SetMute(true, false); ShowVolume(); } };
 

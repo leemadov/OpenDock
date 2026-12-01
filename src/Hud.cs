@@ -20,7 +20,7 @@ namespace OpenDock
     {
         static HudWindow win;
         static float lastVol = -2; static bool lastMute;
-        static int lastBright = -2; static int brightBusy; static bool brightGone;
+        static int lastBright = -2; static int brightBusy, misses; static bool brightGone;
         static DispatcherTimer poll, brightPoll;
         static readonly uint self = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
 
@@ -75,7 +75,7 @@ namespace OpenDock
             poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
             poll.Tick += delegate { try { Volume(); } catch (Exception ex) { App.Log(ex); } };
             poll.Start();
-            brightPoll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+            brightPoll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2000) };
             brightPoll.Tick += delegate { Brightness(); };
             brightPoll.Start();
         }
@@ -99,7 +99,14 @@ namespace OpenDock
             if (changed && !OursInFront()) Show(false, m ? 0 : v, m);
         }
 
-        // A laptop's own panel (WMI); a desktop monitor has no keys to change it, so there is nothing to watch.
+        // Shown when GlassDock itself sets the brightness (Control Center, Settings): a slider moved with the mouse
+        // shows the sun as well.
+        public static void Brightness(int percent) { if (Settings.VolumeHud) { lastBright = percent; quietUntil = DateTime.UtcNow.AddSeconds(4); Show(true, percent / 100.0, false); } }   // (the check below waits: a monitor is slow to report what was just set)
+
+        // A laptop's own panel (WMI), else the main monitor over DDC/CI (its own buttons change it): checked every
+        // couple of seconds off the UI thread, since a monitor takes its time to answer.
+        static DateTime quietUntil = DateTime.MinValue;
+        static IntPtr mainMonitor; static DateTime mainAt = DateTime.MinValue;
         static void Brightness()
         {
             if (!Settings.VolumeHud || brightGone || System.Threading.Interlocked.CompareExchange(ref brightBusy, 1, 0) != 0) return;
@@ -112,22 +119,36 @@ namespace OpenDock
                         foreach (ManagementObject o in s.Get()) using (o) { now = Convert.ToInt32(o["CurrentBrightness"]); break; }
                 }
                 catch { }
+                if (now < 0)
+                    try
+                    {
+                        if (mainMonitor == IntPtr.Zero || (DateTime.UtcNow - mainAt).TotalSeconds > 30)
+                        {
+                            var main = Sys.Screens().FirstOrDefault(d => d.Primary);
+                            mainMonitor = main != null ? main.Monitor : IntPtr.Zero; mainAt = DateTime.UtcNow;
+                        }
+                        if (mainMonitor != IntPtr.Zero) now = Sys.GetBrightness(mainMonitor);
+                    }
+                    catch { }
                 return now;
             }).ContinueWith(t =>
             {
                 System.Threading.Interlocked.Exchange(ref brightBusy, 0);
                 int now = t.Status == TaskStatus.RanToCompletion ? t.Result : -1;
-                if (now < 0) { brightGone = true; return; }
-                bool first = lastBright < -1, changed = !first && now != lastBright;
+                if (now < 0) { if (++misses >= 3) brightGone = true; return; }
+                misses = 0;
+                bool first = lastBright < -1, changed = !first && now != lastBright && DateTime.UtcNow > quietUntil;
                 lastBright = now;
                 if (changed && !OursInFront()) Show(true, now / 100.0, false);
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
 
+        static string lastShown = "";
         public static void Show(bool brightness, double level, bool muted)
         {
             try
             {
+                lastShown = string.Format("{0:HH:mm:ss.fff} {1} {2:0.00}{3}", DateTime.Now, brightness ? "brightness" : "volume", level, muted ? " muted" : "");
                 if (win == null) win = new HudWindow();
                 win.Present(brightness, Math.Max(0, Math.Min(1, level)), muted);
             }
@@ -137,6 +158,7 @@ namespace OpenDock
         // Diagnostics (a message to the running GlassDock): the pill is shown and a picture of it saved as hud.png.
         public static void Demo()
         {
+            try { System.IO.File.WriteAllText(System.IO.Path.Combine(Settings.DataDir, "hud.txt"), "last shown: " + lastShown); } catch { }
             if (win == null || !win.IsUp) Show(false, 0.62, false);   // (already showing a real change: that is what gets saved)
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
             t.Tick += delegate { t.Stop(); if (win != null) win.Save(System.IO.Path.Combine(Settings.DataDir, "hud.png")); };

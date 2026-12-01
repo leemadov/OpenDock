@@ -23,7 +23,9 @@ namespace OpenDock
         public static string DisplayDevice = ""; // empty = follow primary, otherwise Windows' display device name
         public static bool FinderDefault = false;    // Finder opens folders and drives, and Win+E, instead of File Explorer
         public static bool ShowHiddenFiles = false;  // Finder shows hidden files and dot-files (Ctrl+Shift+.)
-        public static int FinderSort = 0;            // Finder's sort: 0 name, 1 kind, 2 date modified, 3 size
+        public static int FinderOrder = 0;           // Finder's sort: 0 date added (newest first), 1 name, 2 kind, 3 date modified, 4 size
+        public static bool FinderColumns = false;    // Finder shows Columns view
+        public static bool FinderFoldersFirst = false;   // folders on top (off: files and folders mixed, as macOS does by default)
         public static bool ShowInCaptures = false;  // GlassDock always shows in screenshots and screen sharing (else only while one is taken)
         public static bool LiveGlass = true;     // original live blur; excluded from screen capture to avoid feedback
         public static bool FinderListView = false;

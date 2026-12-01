@@ -625,6 +625,14 @@ namespace OpenDock
             return list;
         }
 
+        // One monitor's brightness over DDC/CI, 0..100; -1 if it doesn't answer.
+        public static int GetBrightness(IntPtr monitor)
+        {
+            int r = -1;
+            Physical(monitor, h => { uint min, cur, max; if (GetMonitorBrightness(h, out min, out cur, out max) && max > min) r = (int)((cur - min) * 100 / (max - min)); });
+            return r;
+        }
+
         public static void SetBrightness(IntPtr monitor, int percent)
         {
             Physical(monitor, h => { uint min, cur, max; if (GetMonitorBrightness(h, out min, out cur, out max)) SetMonitorBrightness(h, (uint)(min + (max - min) * percent / 100)); });

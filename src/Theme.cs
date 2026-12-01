@@ -402,6 +402,23 @@ namespace OpenDock
       </ControlTemplate>
     </Setter.Value></Setter>
   </Style>
+  <Style x:Key='FinderColumnRow' TargetType='ListBoxItem'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg}'/>
+    <Setter Property='AutomationProperties.Name' Value='{Binding Name}'/>
+    <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+    <Setter Property='HorizontalContentAlignment' Value='Stretch'/>
+    <Setter Property='Template'><Setter.Value>
+      <ControlTemplate TargetType='ListBoxItem'>
+        <Border x:Name='Row' Padding='6,4' Margin='0,1' CornerRadius='5' Background='Transparent'>
+          <ContentPresenter/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Row' Property='Background' Value='{DynamicResource Hover}'/></Trigger>
+          <Trigger Property='IsSelected' Value='True'><Setter TargetName='Row' Property='Background' Value='{DynamicResource SelBg}'/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
   <Style x:Key='FinderColumn' TargetType='GridViewColumnHeader'>
     <Setter Property='Foreground' Value='{DynamicResource FgDim}'/>
     <Setter Property='Background' Value='{DynamicResource ToolBg}'/>

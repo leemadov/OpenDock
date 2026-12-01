@@ -288,7 +288,7 @@ namespace OpenDock
                 bool isDir = Directory.Exists(p);
                 var entry = new Entry { Name = System.IO.Path.GetFileName(p.TrimEnd('\\')), Path = p, IsDir = isDir, Kind = isDir ? "Folder" : System.IO.Path.GetExtension(p).TrimStart('.').ToUpperInvariant() + " file" };
                 if (entry.Name.Length == 0) entry.Name = p;
-                try { var fi = isDir ? (FileSystemInfo)new DirectoryInfo(p) : new FileInfo(p); entry.Modified = fi.LastWriteTime.ToString("g"); if (!isDir) entry.SizeText = Size(((FileInfo)fi).Length); } catch { }
+                try { var fi = isDir ? (FileSystemInfo)new DirectoryInfo(p) : new FileInfo(p); entry.Modified = fi.LastWriteTime.ToString("g"); entry.Added = fi.CreationTime; entry.AddedText = fi.CreationTime.ToString("g"); if (!isDir) entry.SizeText = Size(((FileInfo)fi).Length); } catch { }
                 list.Add(entry);
             }
             return list;

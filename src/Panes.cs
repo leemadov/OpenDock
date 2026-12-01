@@ -127,6 +127,29 @@ namespace OpenDock
             Row(p, d);
         }
 
+        // A row that does something when clicked (opens a web page...).
+        static void ActionLink(Panel p, string label, string glyph, string color, Action act)
+        {
+            var d = new DockPanel { Background = Brushes.Transparent, Cursor = Cursors.Hand };
+            var tile = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(6), Background = new LinearGradientBrush(Lighter(color), Hex(color), 90), Margin = new Thickness(0, 0, 10, 0) };
+            tile.Child = new TextBlock { Text = glyph, FontFamily = Theme.Glyphs, FontSize = 12, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(tile, Dock.Left);
+            d.Children.Add(tile);
+            var go = Text("", 11, "FgDim"); go.FontFamily = Theme.Glyphs;
+            DockPanel.SetDock(go, Dock.Right);
+            d.Children.Add(go); d.Children.Add(Text(label, 13, "Fg"));
+            d.MouseLeftButtonUp += delegate { try { act(); } catch (Exception ex) { App.Log(ex); } };
+            Row(p, d);
+        }
+
+        // Opens GlassDock's GitHub "new issue" page with the version filled in -- nothing else about you or your PC is
+        // sent, and nothing is sent at all until you press Submit on that page.
+        static void ReportProblem()
+        {
+            string body = "**What happened?**\n\n\n**What did you expect?**\n\n\n---\nGlassDock " + Updater.CurrentTag + " on Windows " + Environment.OSVersion.Version;
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/leemadov/OpenDock/issues/new?title=" + Uri.EscapeDataString("Problem: ") + "&body=" + Uri.EscapeDataString(body)) { UseShellExecute = true });
+        }
+
         static void Note(Panel body, string text)
         {
             var t = Text(text, 11.5, "FgDim");
@@ -323,7 +346,7 @@ namespace OpenDock
                     InfoRow(g, "Resolution", d.Width + " × " + d.Height);
                     InfoRow(g, "Refresh rate", d.Hz + " Hz");
                     if (d.Primary) InfoRow(g, "Scale", Math.Round(App.Dpi * 100) + "%");
-                    if (d.Brightness >= 0) Level(g, "Brightness", 0, 100, d.Brightness, null, null, v => { int pct = (int)v; OffUi(() => Sys.SetBrightness(disp.Monitor, pct)); });
+                    if (d.Brightness >= 0) Level(g, "Brightness", 0, 100, d.Brightness, null, null, v => { int pct = (int)v; Hud.Brightness(pct); OffUi(() => Sys.SetBrightness(disp.Monitor, pct)); });
                     else InfoRow(g, "Brightness", "Adjust it on the display");
                 }
             });
@@ -651,6 +674,10 @@ namespace OpenDock
                 slot.Children.Add(Heading("Storage"));
                 var s = Group(slot);
                 NavLink(s, "System disk · " + i.Disk, null, null, "Storage");
+                slot.Children.Add(Heading("Help"));
+                var help = Group(slot);
+                ActionLink(help, "Report a Problem…", "", "#FF9F0A", ReportProblem);
+                Note(slot, "Opens a page on GitHub with GlassDock's version filled in. Nothing is sent until you press Submit there.");
             });
         }
 

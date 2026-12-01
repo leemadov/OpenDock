@@ -25,15 +25,18 @@ namespace OpenDock
         public string SizeText { get; set; }
         public string Kind { get; set; }
         public string Modified { get; set; }
+        public string AddedText { get; set; }
         public string Path;
         public bool IsDir;
         public DateTime When;   // Finder sorting: date modified
+        public DateTime Added;  // ...and date added (when the file got onto this PC: its creation time)
         public long Bytes;      // and size
         public Action Open;
         ImageSource icon;
         public ImageSource Icon { get { return icon; } set { icon = value; if (PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs("Icon")); } }
         public Brush Tag { get; set; }                     // Finder: the colour tag's dot
         public bool HasTag { get { return Tag != null; } }
+        public string Chevron { get { return IsDir && Open == null ? "\uE76C" : ""; } }   // Finder's Columns view: a folder opens another column
         public event PropertyChangedEventHandler PropertyChanged;
     }
 

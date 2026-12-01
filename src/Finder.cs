@@ -491,9 +491,13 @@ namespace OpenDock
             viewButton.ToolTip = "Icons (Ctrl+1)";
             listButton = Tool("", () => SetView(true, true));
             listButton.ToolTip = "List (Ctrl+2)";
+            columnsButton = new Button { Content = ColumnsIcon(), Style = (Style)Application.Current.Resources["Flat"], Width = 32, Height = 28, Margin = new Thickness(0, 0, 2, 0) };
+            WindowChrome.SetIsHitTestVisibleInChrome(columnsButton, true);
+            columnsButton.Click += delegate { SetColumns(true); };
+            columnsButton.ToolTip = "Columns (Ctrl+3)";
             galleryButton = Tool("\uE91B", () => SetGallery(true));
             galleryButton.ToolTip = "Gallery (Ctrl+4)";
-            var views = Capsule(viewButton, listButton, galleryButton); views.Margin = new Thickness(8, 0, 0, 0);
+            var views = Capsule(viewButton, listButton, columnsButton, galleryButton); views.Margin = new Thickness(8, 0, 0, 0);
             // sort: a capsule with a chevron, as macOS 26's group-by button
             Button sortButton = null;
             sortButton = Tool("\uE8CB", () => SortMenu(sortButton));
@@ -528,7 +532,10 @@ namespace OpenDock
             RenderOptions.SetBitmapScalingMode(galleryPreview, BitmapScalingMode.HighQuality);
             Grid.SetRow(galleryPreview, 2);
             main.Children.Add(galleryPreview);
-            if (Settings.FinderGallery) SetGallery(false); else SetView(Settings.FinderListView, false);
+            Grid.SetRow(columnsScroll, 2);
+            columnsScroll.Content = columnsPanel;
+            main.Children.Add(columnsScroll);
+            if (Settings.FinderGallery) SetGallery(false); else if (Settings.FinderColumns) SetColumns(false); else SetView(Settings.FinderListView, false);
             files.AllowDrop = true;
             side.AllowDrop = true;
             side.DragOver += (s, e) =>
@@ -586,6 +593,7 @@ namespace OpenDock
                 else if (e.Key == Key.F5) Load();
                 else if (e.Key == Key.D1 && Keyboard.Modifiers == ModifierKeys.Control) { SetView(false, true); e.Handled = true; }
                 else if (e.Key == Key.D2 && Keyboard.Modifiers == ModifierKeys.Control) { SetView(true, true); e.Handled = true; }
+                else if (e.Key == Key.D3 && Keyboard.Modifiers == ModifierKeys.Control) { SetColumns(true); e.Handled = true; }
                 else if (e.Key == Key.D4 && Keyboard.Modifiers == ModifierKeys.Control) { SetGallery(true); e.Handled = true; }
             };
             reloadSoon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
@@ -604,6 +612,7 @@ namespace OpenDock
         {
             var selection = files.SelectedItems.Cast<Entry>().ToList();
             listView = list;
+            if (columnsView) { columnsView = false; columnsScroll.Visibility = Visibility.Collapsed; files.Visibility = Visibility.Visible; columnsPanel.Children.Clear(); if (columnsButton != null) columnsButton.Background = Brushes.Transparent; if (save) Settings.FinderColumns = false; }
             if (galleryView) { galleryView = false; galleryPreview.Visibility = Visibility.Collapsed; files.VerticalAlignment = VerticalAlignment.Stretch; files.Height = double.NaN; ScrollViewer.SetVerticalScrollBarVisibility(files, ScrollBarVisibility.Auto); }
             if (galleryButton != null) galleryButton.Background = Brushes.Transparent;
             if (save) Settings.FinderGallery = false;
@@ -625,7 +634,8 @@ namespace OpenDock
                 view.Columns.Add(new GridViewColumn { Header = "Name", Width = 240, CellTemplate = new DataTemplate { VisualTree = row } });
                 view.Columns.Add(new GridViewColumn { Header = "Size", Width = 90, DisplayMemberBinding = new System.Windows.Data.Binding("SizeText") });
                 view.Columns.Add(new GridViewColumn { Header = "Kind", Width = 120, DisplayMemberBinding = new System.Windows.Data.Binding("Kind") });
-                view.Columns.Add(new GridViewColumn { Header = "Date Modified", Width = 160, DisplayMemberBinding = new System.Windows.Data.Binding("Modified") });
+                view.Columns.Add(new GridViewColumn { Header = "Date Added", Width = 150, DisplayMemberBinding = new System.Windows.Data.Binding("AddedText") });
+                view.Columns.Add(new GridViewColumn { Header = "Date Modified", Width = 150, DisplayMemberBinding = new System.Windows.Data.Binding("Modified") });
                 files.ItemTemplate = null;
                 files.View = view;
                 files.ItemsPanel = new ItemsPanelTemplate(new FrameworkElementFactory(typeof(VirtualizingStackPanel)));
@@ -672,7 +682,7 @@ namespace OpenDock
             if (files.SelectedItem == null && files.Items.Count > 0) files.SelectedIndex = 0;
             if (files.SelectedItem != null) files.ScrollIntoView(files.SelectedItem);
             ShowGalleryPreview();
-            if (save) { Settings.FinderGallery = true; Settings.Save(); }
+            if (save) { Settings.FinderGallery = true; Settings.FinderColumns = false; Settings.Save(); }
         }
 
         int previewFor;
@@ -704,7 +714,7 @@ namespace OpenDock
             searchBox.BeginAnimation(WidthProperty, new System.Windows.Media.Animation.DoubleAnimation(36, TimeSpan.FromMilliseconds(200)) { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
         }
 
-        static readonly string[] SortNames = { "Name", "Kind", "Date Modified", "Size" };
+        static readonly string[] SortNames = { "Date Added", "Name", "Kind", "Date Modified", "Size" };
 
         void SortMenu(FrameworkElement anchor)
         {
@@ -712,23 +722,32 @@ namespace OpenDock
             for (int i = 0; i < SortNames.Length; i++)
             {
                 int which = i;
-                var mi = new MenuItem { Header = SortNames[i], IsCheckable = true, IsChecked = Settings.FinderSort == i };
-                mi.Click += delegate { Settings.FinderSort = which; Settings.Save(); var list = all.ToList(); Sort(list, which); all = list; ApplyFilter(); };
+                var mi = new MenuItem { Header = SortNames[i], IsCheckable = true, IsChecked = Settings.FinderOrder == i };
+                mi.Click += delegate { Settings.FinderOrder = which; Settings.Save(); Resort(); };
                 cm.Items.Add(mi);
             }
+            cm.Items.Add(new Separator());
+            var top = new MenuItem { Header = "Keep Folders on Top", IsCheckable = true, IsChecked = Settings.FinderFoldersFirst };
+            top.Click += delegate { Settings.FinderFoldersFirst = !Settings.FinderFoldersFirst; Settings.Save(); Resort(); };
+            cm.Items.Add(top);
             cm.IsOpen = true;
         }
 
-        // folders first, then by name (as Explorer counts: 2 before 10), kind, newest, or biggest
+        void Resort() { var list = all.ToList(); Sort(list, Settings.FinderOrder); all = list; ApplyFilter(); }
+
+        // newest on the PC first by default, files and folders together (folders on top only when asked); or by name
+        // (as Explorer counts: 2 before 10), kind, date modified, or size
         static void Sort(List<Entry> list, int by)
         {
+            bool foldersFirst = Settings.FinderFoldersFirst;
             list.Sort((a, b) =>
             {
-                if (a.IsDir != b.IsDir) return a.IsDir ? -1 : 1;
+                if (foldersFirst && a.IsDir != b.IsDir) return a.IsDir ? -1 : 1;
                 int c = 0;
-                if (by == 1) c = string.Compare(a.Kind, b.Kind, StringComparison.OrdinalIgnoreCase);
-                else if (by == 2) c = b.When.CompareTo(a.When);
-                else if (by == 3) c = b.Bytes.CompareTo(a.Bytes);
+                if (by == 0) c = b.Added.CompareTo(a.Added);
+                else if (by == 2) c = string.Compare(a.Kind, b.Kind, StringComparison.OrdinalIgnoreCase);
+                else if (by == 3) c = b.When.CompareTo(a.When);
+                else if (by == 4) c = b.Bytes.CompareTo(a.Bytes);
                 return c != 0 ? c : StrCmpLogicalW(a.Name, b.Name);
             });
         }
@@ -847,34 +866,219 @@ namespace OpenDock
             if (TagOf(path) >= 0) { Fill(TaggedEntries(TagOf(path)), id); return; }
             if (path == RecentsLocation) { Task.Run(() => RecentEntries()).ContinueWith(t => { if (!t.IsFaulted) Fill(t.Result, id); }, TaskScheduler.FromCurrentSynchronizationContext()); return; }
             string dir = path;
-            bool showHidden = Settings.ShowHiddenFiles; int sort = Settings.FinderSort;
+            bool showHidden = Settings.ShowHiddenFiles; int sort = Settings.FinderOrder;
             Task.Run(() =>
             {
-                var list = new List<Entry>();
-                try
-                {
-                    foreach (var fi in new DirectoryInfo(dir).EnumerateFileSystemInfos())
-                    {
-                        // hidden files and dot-files only when asked (Ctrl+Shift+.); Windows' own protected files never
-                        bool hiddenFile = (fi.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || fi.Name.StartsWith(".");
-                        bool protectedFile = (fi.Attributes & FileAttributes.Hidden) != 0 && (fi.Attributes & FileAttributes.System) != 0;
-                        if (protectedFile || (hiddenFile && !showHidden)) continue;
-                        bool isDir = (fi.Attributes & FileAttributes.Directory) != 0;
-                        var entry = new Entry { Name = fi.Name, Path = fi.FullName, IsDir = isDir,
-                            Kind = isDir ? "Folder" : System.IO.Path.GetExtension(fi.Name).TrimStart('.').ToUpperInvariant() + " file" };
-                        try { entry.When = fi.LastWriteTime; entry.Modified = fi.LastWriteTime.ToString("g"); if (!isDir) { entry.Bytes = ((FileInfo)fi).Length; entry.SizeText = Size(entry.Bytes); } } catch { }
-                        list.Add(entry);
-                    }
-                }
-                catch (Exception ex) { App.Log(ex.Message); }
+                var list = ListDir(dir, showHidden);
                 Sort(list, sort);
                 return list;
             }).ContinueWith(t => { if(t.IsFaulted) App.Log(t.Exception); else if(!t.IsCanceled) Fill(t.Result, id); }, TaskScheduler.FromCurrentSynchronizationContext());
         }
 
+        // the files and folders of one folder, as Entries (hidden ones only when asked; Windows' own protected files never)
+        static List<Entry> ListDir(string dir, bool showHidden)
+        {
+            var list = new List<Entry>();
+            try
+            {
+                foreach (var fi in new DirectoryInfo(dir).EnumerateFileSystemInfos())
+                {
+                    // hidden files and dot-files only when asked (Ctrl+Shift+.); Windows' own protected files never
+                    bool hiddenFile = (fi.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || fi.Name.StartsWith(".");
+                    bool protectedFile = (fi.Attributes & FileAttributes.Hidden) != 0 && (fi.Attributes & FileAttributes.System) != 0;
+                    if (protectedFile || (hiddenFile && !showHidden)) continue;
+                    bool isDir = (fi.Attributes & FileAttributes.Directory) != 0;
+                    var entry = new Entry { Name = fi.Name, Path = fi.FullName, IsDir = isDir,
+                        Kind = isDir ? "Folder" : System.IO.Path.GetExtension(fi.Name).TrimStart('.').ToUpperInvariant() + " file" };
+                    try { entry.When = fi.LastWriteTime; entry.Modified = fi.LastWriteTime.ToString("g"); entry.Added = fi.CreationTime; entry.AddedText = fi.CreationTime.ToString("g"); if (!isDir) { entry.Bytes = ((FileInfo)fi).Length; entry.SizeText = Size(entry.Bytes); } } catch { }
+                    list.Add(entry);
+                }
+            }
+            catch (Exception ex) { App.Log(ex.Message); }
+            return list;
+        }
+
+        // ---------- Columns view (macOS's third view: each folder you open appears as a column to the right) ----------
+
+        Button columnsButton; bool columnsView; List<string> colChain;
+        readonly ScrollViewer columnsScroll = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Visibility = Visibility.Collapsed };
+        readonly StackPanel columnsPanel = new StackPanel { Orientation = Orientation.Horizontal };
+
+        static FrameworkElement ColumnsIcon()
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            for (int i = 0; i < 3; i++)
+            {
+                var bar = new System.Windows.Shapes.Rectangle { Width = 4, Height = 12, RadiusX = 1, RadiusY = 1, Margin = new Thickness(i == 0 ? 0 : 2, 0, 0, 0) };
+                bar.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Fg");
+                row.Children.Add(bar);
+            }
+            return row;
+        }
+
+        void SetColumns(bool save)
+        {
+            SetView(false, false);   // (puts Gallery away and clears the other views' highlight)
+            columnsView = true;
+            files.Visibility = Visibility.Collapsed; columnsScroll.Visibility = Visibility.Visible;
+            viewButton.Background = Brushes.Transparent; listButton.Background = Brushes.Transparent; galleryButton.Background = Brushes.Transparent;
+            columnsButton.SetResourceReference(Control.BackgroundProperty, "Hover");
+            BuildColumns(null);
+            if (save) { Settings.FinderColumns = true; Settings.FinderGallery = false; Settings.Save(); }
+        }
+
+        // The selected item of each column, left to right: what to open again after a rebuild.
+        List<string> ColumnChain()
+        {
+            var chain = new List<string>();
+            foreach (var child in columnsPanel.Children)
+            {
+                var lb = child as ListBox; var en = lb != null ? lb.SelectedItem as Entry : null;
+                if (en == null || en.Path == null) break;
+                chain.Add(en.Path);
+            }
+            return chain;
+        }
+
+        void BuildColumns(List<string> chain)
+        {
+            columnsPanel.Children.Clear();
+            colChain = chain;
+            AddColumn(entries.ToList(), 0);
+        }
+
+        static DataTemplate ColumnRow()
+        {
+            var row = new FrameworkElementFactory(typeof(DockPanel));
+            var chevron = new FrameworkElementFactory(typeof(TextBlock));
+            chevron.SetValue(TextBlock.FontFamilyProperty, Theme.Glyphs); chevron.SetValue(TextBlock.FontSizeProperty, 10.0);
+            chevron.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center); chevron.SetValue(DockPanel.DockProperty, Dock.Right);
+            chevron.SetResourceReference(TextBlock.ForegroundProperty, "FgDim");
+            chevron.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Chevron"));
+            var image = new FrameworkElementFactory(typeof(Image));
+            image.SetValue(Image.WidthProperty, 20.0); image.SetValue(Image.HeightProperty, 20.0); image.SetValue(Image.MarginProperty, new Thickness(0, 0, 8, 0));
+            image.SetValue(DockPanel.DockProperty, Dock.Left);
+            image.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding("Icon"));
+            var name = new FrameworkElementFactory(typeof(TextBlock));
+            name.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center); name.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+            name.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Name"));
+            row.AppendChild(chevron); row.AppendChild(image); row.AppendChild(name);
+            return new DataTemplate { VisualTree = row };
+        }
+
+        void AddColumn(List<Entry> list, int depth)
+        {
+            var lb = new ListBox { ItemsSource = list, Width = 240, BorderThickness = new Thickness(0, 0, 1, 0), Background = Brushes.Transparent, Padding = new Thickness(6, 6, 6, 6),
+                SelectionMode = SelectionMode.Single, ItemContainerStyle = (Style)Application.Current.Resources["FinderColumnRow"], ItemTemplate = ColumnRow() };
+            lb.SetResourceReference(Control.BorderBrushProperty, "MenuSep"); lb.SetResourceReference(Control.ForegroundProperty, "Fg");
+            ScrollViewer.SetHorizontalScrollBarVisibility(lb, ScrollBarVisibility.Disabled);
+            lb.SelectionChanged += delegate { OnColumnSelect(depth, lb); };
+            lb.MouseDoubleClick += (s, e) => { var en = Under(e.OriginalSource); if (en != null) Open(en); };
+            lb.MouseRightButtonUp += (s, e) => ColumnContext(lb, e);
+            lb.KeyDown += (s, e) => ColumnKey(depth, lb, e);
+            columnsPanel.Children.Add(lb);
+            if (colChain != null && depth < colChain.Count)
+            {
+                var pick = list.FirstOrDefault(x => string.Equals(x.Path, colChain[depth], StringComparison.OrdinalIgnoreCase));
+                if (pick != null) lb.SelectedItem = pick;
+            }
+            Dispatcher.BeginInvoke(new Action(() => columnsScroll.ScrollToRightEnd()), System.Windows.Threading.DispatcherPriority.Background);
+        }
+
+        // A folder picked in a column opens as the next one; a file shows its preview and details there.
+        void OnColumnSelect(int depth, ListBox lb)
+        {
+            while (columnsPanel.Children.Count > depth + 1) columnsPanel.Children.RemoveAt(columnsPanel.Children.Count - 1);
+            var en = lb.SelectedItem as Entry;
+            if (en == null || en.Path == null || en.Open != null) return;
+            QuickLook.Follow(en.Path);
+            status.Text = en.Name + (en.IsDir ? "" : ", " + en.SizeText);
+            if (en.IsDir)
+            {
+                string dir = en.Path; bool hidden = Settings.ShowHiddenFiles; int sort = Settings.FinderOrder;
+                Task.Run(() => { var l = ListDir(dir, hidden); Sort(l, sort); return l; }).ContinueWith(t =>
+                {
+                    if (t.IsFaulted || paneClosed || !columnsView || lb.SelectedItem != en || columnsPanel.Children.Count != depth + 1) return;
+                    foreach (var x in t.Result) x.Tag = FolderLook.TagBrush(x.Path);
+                    foreach (var x in t.Result) LoadIcon(x);
+                    AddColumn(t.Result, depth + 1);
+                }, TaskScheduler.FromCurrentSynchronizationContext());
+            }
+            else AddPreview(en);
+        }
+
+        void AddPreview(Entry en)
+        {
+            var panel = new StackPanel { Margin = new Thickness(16, 18, 16, 12) };
+            var img = new Image { Source = en.Icon, MaxWidth = 220, MaxHeight = 220, Stretch = Stretch.Uniform, Margin = new Thickness(0, 4, 0, 14) };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            string ext = System.IO.Path.GetExtension(en.Path);
+            if (thumbs.Contains(ext)) Icons.Get(en.Path, false, i => { if (i != null) img.Source = i; }, 512, false);
+            panel.Children.Add(img);
+            var name = Text(en.Name, 14, "Fg", FontWeights.SemiBold); name.TextWrapping = TextWrapping.Wrap; name.HorizontalAlignment = HorizontalAlignment.Center; name.TextAlignment = TextAlignment.Center;
+            panel.Children.Add(name);
+            Action<string, string> line = (k, v) =>
+            {
+                if (string.IsNullOrEmpty(v)) return;
+                var t = Text(k + "   " + v, 11.5, "FgDim"); t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(0, 6, 0, 0); t.HorizontalAlignment = HorizontalAlignment.Center;
+                panel.Children.Add(t);
+            };
+            line("Kind", en.Kind); line("Size", en.SizeText); line("Added", en.AddedText); line("Modified", en.Modified);
+            columnsPanel.Children.Add(new Border { Width = 280, Child = panel });
+            Dispatcher.BeginInvoke(new Action(() => columnsScroll.ScrollToRightEnd()), System.Windows.Threading.DispatcherPriority.Background);
+        }
+
+        void ColumnKey(int depth, ListBox lb, KeyEventArgs e)
+        {
+            var en = lb.SelectedItem as Entry;
+            if (e.Key == Key.Right && columnsPanel.Children.Count > depth + 1)
+            {
+                var next = columnsPanel.Children[depth + 1] as ListBox;
+                if (next != null && next.Items.Count > 0) { next.SelectedIndex = 0; FocusRow(next); e.Handled = true; }
+            }
+            else if (e.Key == Key.Left && depth > 0) { var prev = columnsPanel.Children[depth - 1] as ListBox; if (prev != null) { FocusRow(prev); e.Handled = true; } }
+            else if (e.Key == Key.Enter && en != null) { Open(en); e.Handled = true; }
+            else if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None && en != null && en.Path != null) { QuickLook.Toggle(this, en.Path); e.Handled = true; }
+            else if (e.Key == Key.Delete && en != null && en.Path != null && en.Open == null) { Launcher.Recycle(new List<string> { en.Path }); e.Handled = true; }
+        }
+
+        void FocusRow(ListBox lb)
+        {
+            lb.Focus();
+            Dispatcher.BeginInvoke(new Action(() => { var item = lb.ItemContainerGenerator.ContainerFromItem(lb.SelectedItem) as ListBoxItem; if (item != null) item.Focus(); }), System.Windows.Threading.DispatcherPriority.Background);
+        }
+
+        void ColumnContext(ListBox lb, MouseButtonEventArgs e)
+        {
+            var en = Under(e.OriginalSource);
+            if (en == null) return;
+            lb.SelectedItem = en;
+            var cm = new ContextMenu();
+            Action<string, Action> add = (text, a) => { var mi = new MenuItem { Header = text }; mi.Click += delegate { a(); }; cm.Items.Add(mi); };
+            add("Open", () => Open(en));
+            if (en.Path != null && en.Open == null)
+            {
+                add("Quick Look", () => QuickLook.Toggle(this, en.Path));
+                add("Copy Path", () => Clipboard.SetText(en.Path));
+                cm.Items.Add(new Separator());
+                add("Move to Trash", () => Launcher.Recycle(new List<string> { en.Path }));
+            }
+            cm.IsOpen = true; e.Handled = true;
+        }
+
         static readonly HashSet<string> thumbs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic", ".tif", ".tiff", ".ico", ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".pdf", ".psd", ".svg",
             ".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".xls", ".odt", ".rtf", ".3mf", ".stl", ".blend", ".epub", ".xps" };   // their own preview, as macOS shows
         static readonly HashSet<string> ownIcon = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".exe", ".lnk", ".url", ".msc", ".appref-ms", ".cpl", ".scr" };
+
+        // an item's icon: macOS 26 folders in their tag colour, a file's own preview, or its type's icon
+        void LoadIcon(Entry e)
+        {
+            string ext = System.IO.Path.GetExtension(e.Path);
+            if (e.IsDir) e.Icon = FolderLook.Icon(e.Path);
+            else if (thumbs.Contains(ext)) Icons.Get(e.Path, false, i => e.Icon = i, 128, false);
+            else if (ownIcon.Contains(ext)) Icons.Get(e.Path, false, i => e.Icon = i, 96);
+            else Icons.Get(e.Path, false, i => e.Icon = i, 96, true, "ext" + ext);
+        }
 
         void Fill(List<Entry> list, int id)
         {
@@ -888,11 +1092,7 @@ namespace OpenDock
             {
                 var e = en;
                 if (path == AppsLocation) { Icons.Get(e.Sub, false, i => e.Icon = i, 96); e.Sub = null; continue; }
-                string ext = System.IO.Path.GetExtension(e.Path);
-                if (e.IsDir) e.Icon = FolderLook.Icon(e.Path);   // macOS 26 folders, in their tag colour
-                else if (thumbs.Contains(ext)) Icons.Get(e.Path, false, i => e.Icon = i, 128, false);
-                else if (ownIcon.Contains(ext)) Icons.Get(e.Path, false, i => e.Icon = i, 96);
-                else Icons.Get(e.Path, false, i => e.Icon = i, 96, true, "ext" + ext);
+                LoadIcon(e);
             }
             if (selectAfterLoad != null)
             {
@@ -909,6 +1109,7 @@ namespace OpenDock
             entries.Clear();
             foreach (var e in q.Length == 0 ? all : all.Where(x => x.Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0)) entries.Add(e);
             UpdateStatus();
+            if (columnsView) BuildColumns(ColumnChain());
         }
 
         void UpdateStatus()
