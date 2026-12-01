@@ -1,5 +1,5 @@
 using System.Reflection;
 [assembly: AssemblyTitle("GlassDock")]
 [assembly: AssemblyVersion("0.4.0.0")]
-[assembly: AssemblyFileVersion("0.4.19.0")]
-[assembly: AssemblyInformationalVersion("v0.4.19")]
+[assembly: AssemblyFileVersion("0.4.20.0")]
+[assembly: AssemblyInformationalVersion("v0.4.20")]

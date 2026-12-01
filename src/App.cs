@@ -70,6 +70,7 @@ namespace OpenDock
         public static bool LockKey = true;          // Ctrl+Alt+Q opens GlassDock's lock screen (macOS: Ctrl+Cmd+Q)  // OpenDock's Mac-style lock screen, unlocked with Windows Hello
         public static bool AppSwitcher = true;     // Alt+Tab shows OpenDock's app switcher instead of Windows'
         public static int CornerTopLeft = 0, CornerTopRight = 0, CornerBottomLeft = 0, CornerBottomRight = 0;   // Hot Corners (HotCorners.Actions)
+        public static bool VolumeHud = true;       // a Mac-style pill when the volume or brightness changes
         public static bool HideWindowsPopups = true;   // with banners on, Windows' own pop-up for each notification is switched off (one notification, not two)
         public static bool Banners = true;         // app notifications also appear as OpenDock banners at the top right
         public static int Focus = 0;               // 0 = off, else Focus.Modes
@@ -561,6 +562,7 @@ namespace OpenDock
             uint shellHook = Native.RegisterWindowMessage("SHELLHOOK");
             uint snapshot = Native.RegisterWindowMessage("OpenDockSnapshot");
             uint lightsDump = Native.RegisterWindowMessage("OpenDockLightsDump");
+            uint hudDemo = Native.RegisterWindowMessage("OpenDockHudDemo");
             uint lockMsg = Native.RegisterWindowMessage("OpenDockLock");
             uint macAccent = Native.RegisterWindowMessage("OpenDockMacAccent");
             uint macRestore = Native.RegisterWindowMessage("OpenDockMacRestore");
@@ -575,6 +577,7 @@ namespace OpenDock
                 if (m == macRestore) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => { try { MacSetup.Restore(); } catch (Exception ex) { Log(ex); } })); }
                 if (m == 0x004A /* WM_COPYDATA */) { var folder = FinderDefault.Received(l); if (folder != null) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => FinderDefault.Open(folder))); return (IntPtr)1; } }
                 if (m == lightsDump) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(TrafficLights.Dump), DispatcherPriority.Background); }   // (for diagnosing: each light's title-bar picture saved)
+                if (m == hudDemo) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(Hud.Demo), DispatcherPriority.Background); }   // (for diagnosing: shows the pill and saves a picture of it)
                 if (m == snapshot) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(SnapshotDocks), DispatcherPriority.Background); }
                 if (m == taskbarCreated) Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
                 {
@@ -629,6 +632,7 @@ namespace OpenDock
             Safe("Focus", FocusMode.Start);
             Safe("Notifications", Notify.Start);
             Safe("One notification", WindowsBanners.Start);
+            Safe("Volume and brightness display", Hud.Start);
             Safe("App switcher", AppSwitcher.Start);
             Safe("App effects", AppEffects.Start);
             Safe("Drag to tile", DragTile.Start);
