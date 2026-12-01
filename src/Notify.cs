@@ -111,6 +111,7 @@ namespace OpenDock
             }
             catch { }
             if (texts.Count == 0) return;
+            WindowsBanners.HideOne(aumid);   // from now on Windows' own pop-up for this app stays quiet
             var note = new Note { App = app ?? "Notification", Title = texts[0], Body = string.Join("\n", texts.Skip(1)), At = n.CreationTime.LocalDateTime };
             if (aumid != null)
             {

@@ -238,7 +238,8 @@ namespace OpenDock
             var top = Group(body);
             Toggle(top, "Allow notifications", Sys.Toasts, v => Sys.Toasts = v);
             AddSwitch(top, "Show app notifications as macOS banners", Settings.Banners, v => Settings.Banners = v);
-            Note(body, "Banners slide in at the top right and stay in Notification Center (click the date and time). Windows still shows its own pop-up too: to see only GlassDock's, turn off \"Show notification banners\" for an app in Windows Settings.");
+            AddSwitch(top, "Hide Windows' own pop-up (one notification, not two)", Settings.HideWindowsPopups, v => Settings.HideWindowsPopups = v);
+            Note(body, "Banners slide in at the top right and stay in Notification Center (click the date and time). Windows' own pop-up for each app is switched off so you get just one (notifications still reach Windows' history, and every app's setting comes back when you turn this off or quit GlassDock).");
             var win = Group(body);
             var open = new DockPanel();
             var go = Pill("Open Windows Settings", () => Launcher.Shell("ms-settings:notifications"));

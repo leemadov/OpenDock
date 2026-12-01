@@ -70,6 +70,7 @@ namespace OpenDock
         public static bool LockKey = true;          // Ctrl+Alt+Q opens GlassDock's lock screen (macOS: Ctrl+Cmd+Q)  // OpenDock's Mac-style lock screen, unlocked with Windows Hello
         public static bool AppSwitcher = true;     // Alt+Tab shows OpenDock's app switcher instead of Windows'
         public static int CornerTopLeft = 0, CornerTopRight = 0, CornerBottomLeft = 0, CornerBottomRight = 0;   // Hot Corners (HotCorners.Actions)
+        public static bool HideWindowsPopups = true;   // with banners on, Windows' own pop-up for each notification is switched off (one notification, not two)
         public static bool Banners = true;         // app notifications also appear as OpenDock banners at the top right
         public static int Focus = 0;               // 0 = off, else Focus.Modes
         public static string FocusUntil = "";      // when the Focus turns itself off (UTC ticks), empty = until turned off
@@ -625,6 +626,7 @@ namespace OpenDock
             Safe("Island", Island.Start);
             Safe("Focus", FocusMode.Start);
             Safe("Notifications", Notify.Start);
+            Safe("One notification", WindowsBanners.Start);
             Safe("App switcher", AppSwitcher.Start);
             Safe("App effects", AppEffects.Start);
             Safe("Drag to tile", DragTile.Start);
@@ -815,6 +817,7 @@ namespace OpenDock
                 StageManager.Shutdown();   // every window back where it was
                 TrafficLights.Shutdown();
                 WindowCorners.Restore();   // every window Windows draws again as it was
+                WindowsBanners.Restore();  // every app's Windows pop-up as it was
                 foreach (var dock in Docks) if (dock.Bar != null) dock.Bar.Remove();
                 if (MenuBar != null) MenuBar.Bar.Remove();
                 if (Settings.HideTaskbar) Taskbar.Release(); else Taskbar.Restore();
