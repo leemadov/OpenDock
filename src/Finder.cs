@@ -647,8 +647,9 @@ namespace OpenDock
                 files.View = null;
                 files.ItemContainerStyle = (Style)Application.Current.Resources["Bare"];
                 files.ItemTemplate = (DataTemplate)Application.Current.Resources["FinderTile"];
-                files.ItemsPanel = new ItemsPanelTemplate(new FrameworkElementFactory(typeof(WrapPanel)));
+                files.ItemsPanel = new ItemsPanelTemplate(new FrameworkElementFactory(typeof(VirtualWrapPanel)));
                 ScrollViewer.SetHorizontalScrollBarVisibility(files, ScrollBarVisibility.Disabled);
+                ScrollViewer.SetCanContentScroll(files, true);
             }
             files.SelectedItems.Clear();
             foreach (var entry in selection) files.SelectedItems.Add(entry);
@@ -702,7 +703,7 @@ namespace OpenDock
         void OpenSearch()
         {
             if (searchBox == null) return;
-            filter.Visibility = Visibility.Visible; searchPh.Visibility = filter.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+            Motion.Toggle(filter, true); searchPh.Visibility = filter.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
             searchBox.BeginAnimation(WidthProperty, new System.Windows.Media.Animation.DoubleAnimation(200, TimeSpan.FromMilliseconds(220)) { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
             filter.Focus();
         }
@@ -710,7 +711,7 @@ namespace OpenDock
         void CloseSearch()
         {
             if (searchBox == null || filter.Text.Length > 0) return;
-            filter.Visibility = Visibility.Collapsed; searchPh.Visibility = Visibility.Collapsed;
+            Motion.Toggle(filter, false); searchPh.Visibility = Visibility.Collapsed;
             searchBox.BeginAnimation(WidthProperty, new System.Windows.Media.Animation.DoubleAnimation(36, TimeSpan.FromMilliseconds(200)) { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
         }
 
@@ -923,7 +924,7 @@ namespace OpenDock
         {
             SetView(false, false);   // (puts Gallery away and clears the other views' highlight)
             columnsView = true;
-            files.Visibility = Visibility.Collapsed; columnsScroll.Visibility = Visibility.Visible;
+            files.Visibility = Visibility.Collapsed; columnsScroll.Visibility = Visibility.Visible; if (IsLoaded) Motion.Enter(columnsScroll, 0, 220);
             viewButton.Background = Brushes.Transparent; listButton.Background = Brushes.Transparent; galleryButton.Background = Brushes.Transparent;
             columnsButton.SetResourceReference(Control.BackgroundProperty, "Hover");
             BuildColumns(null);
@@ -980,6 +981,7 @@ namespace OpenDock
             lb.MouseRightButtonUp += (s, e) => ColumnContext(lb, e);
             lb.KeyDown += (s, e) => ColumnKey(depth, lb, e);
             columnsPanel.Children.Add(lb);
+            if (IsLoaded) Motion.Enter(lb, 0, 200);
             if (colChain != null && depth < colChain.Count)
             {
                 var pick = list.FirstOrDefault(x => string.Equals(x.Path, colChain[depth], StringComparison.OrdinalIgnoreCase));
@@ -1003,7 +1005,7 @@ namespace OpenDock
                 {
                     if (t.IsFaulted || paneClosed || !columnsView || lb.SelectedItem != en || columnsPanel.Children.Count != depth + 1) return;
                     foreach (var x in t.Result) x.Tag = FolderLook.TagBrush(x.Path);
-                    foreach (var x in t.Result) LoadIcon(x);
+                    foreach (var x in t.Result) x.Loader = e => LoadIcon(e);
                     AddColumn(t.Result, depth + 1);
                 }, TaskScheduler.FromCurrentSynchronizationContext());
             }
@@ -1100,19 +1102,22 @@ namespace OpenDock
             else Icons.Get(e.Path, false, i => e.Icon = i, 96, true, "ext" + ext);
         }
 
+        string enteredPath;
         void Fill(List<Entry> list, int id)
         {
             if (id != loadId) return;
             if (path != AppsLocation) foreach (var en in list) en.Tag = FolderLook.TagBrush(en.Path);   // the colour tag's dot by the name
             all = list;
             ApplyFilter();
+            if (!string.Equals(enteredPath, path, StringComparison.OrdinalIgnoreCase)) { enteredPath = path; Motion.Enter(files, 12, 260); }   // a new folder's files rise in; a refresh of the same one doesn't
             // Gallery shows something straight away: the first item, as on a Mac
             if (galleryView && files.SelectedItem == null && files.Items.Count > 0) Dispatcher.BeginInvoke(new Action(() => { if (galleryView && files.SelectedItem == null && files.Items.Count > 0) files.SelectedIndex = 0; }), System.Windows.Threading.DispatcherPriority.Background);
+            // Each icon is fetched when its tile is first drawn (the tiles are virtual: only what's on screen), not all at once.
+            int px = path == PhotosLocation ? 320 : 128; bool apps = path == AppsLocation;
             foreach (var en in list)
             {
-                var e = en;
-                if (path == AppsLocation) { Icons.Get(e.Sub, false, i => e.Icon = i, 96); e.Sub = null; continue; }
-                LoadIcon(e, path == PhotosLocation ? 320 : 128);
+                if (apps) en.Loader = e => { Icons.Get(e.Sub, false, i => e.Icon = i, 96); e.Sub = null; };
+                else en.Loader = e => LoadIcon(e, px);
             }
             if (selectAfterLoad != null)
             {
@@ -1608,7 +1613,8 @@ namespace OpenDock
             };
             Action later = () => Dispatcher.BeginInvoke(draw, DispatcherPriority.Loaded);
             refreshSearchGlass = later;
-            under.ScrollChanged += delegate { draw(); };
+            bool drawQueued = false;   // a wheel notch can fire several scroll events a frame: one redraw per frame is plenty
+            under.ScrollChanged += delegate { if (drawQueued) return; drawQueued = true; Dispatcher.BeginInvoke(new Action(() => { drawQueued = false; draw(); }), DispatcherPriority.Render); };
             box.SizeChanged += delegate { later(); };
             Loaded += delegate { look(); };
             Action themed = () => Dispatcher.BeginInvoke(look, DispatcherPriority.Loaded);
@@ -1728,9 +1734,12 @@ namespace OpenDock
             forward.IsEnabled = at < history.Count - 1; forward.Opacity = forward.IsEnabled ? 1 : 0.35;
             var body = new StackPanel { Margin = new Thickness(24, 0, 24, 28) };
             build(body);
+            bool newPane = shownPane != current; shownPane = current;
             paneHost.Content = body;
             paneHost.ScrollToTop();
+            if (newPane && IsLoaded) Motion.Enter(paneHost);   // (a pane that only refreshes itself stays put)
         }
+        string shownPane;
 
         void Go(int step)
         {
@@ -1919,6 +1928,7 @@ namespace OpenDock
             int selected = screens.FindIndex(s => s.Device == Settings.DisplayDevice);
             display.SelectedIndex = selected < 0 ? 0 : selected + 1;
             AddSwitch(dock, "Use GlassDock's desktop icons and right-click menu (hide them all from the menu)", Settings.CustomDesktop, v => Settings.CustomDesktop = v);
+            AddSwitch(dock, "Show a floating Liquid Glass rectangle (drag it anywhere)", Settings.GlassSlab, v => Settings.GlassSlab = v);
             AddSwitch(dock, "Show Dock on every display", Settings.DockOnAllDisplays, v => Settings.DockOnAllDisplays = v);
             AddChoice(dock, "Menu bar / single Dock display", display, () => Settings.DisplayDevice = display.SelectedIndex == 0 ? "" : screens[display.SelectedIndex - 1].Device);
             AddSwitch(dock, "Live glass (hides windows from screen capture)", Settings.LiveGlass, v => Settings.LiveGlass = v);

@@ -342,6 +342,19 @@ namespace OpenDock
             catch (Exception ex) { App.Log(ex); }
         }
 
+        // True when two captures of the same size differ by almost nothing (sampled, so it costs next to nothing).
+        bool Faint(byte[] before, byte[] now, int w, int h)
+        {
+            if (before == null || now == null || before.Length != now.Length || capW != w || capH != h) return false;
+            long sum = 0; int n = 0;
+            for (int i = 0; i + 3 < now.Length; i += 4 * 7)
+            {
+                sum += Math.Abs(before[i] - now[i]) + Math.Abs(before[i + 1] - now[i + 1]) + Math.Abs(before[i + 2] - now[i + 2]);
+                n++;
+            }
+            return n > 0 && sum / (double)(n * 3) < 0.6;
+        }
+
         void RefreshGlass()
         {
             if (capturing || !IsVisible || hide > 0.99 || bgR <= bgL) return;
@@ -365,6 +378,9 @@ namespace OpenDock
                 // Nothing changed: check a little less often (down to 25 times a second); a change brings back 60 a second.
                 if (shot == null) { glassTimer.Interval = TimeSpan.FromMilliseconds(DateTime.UtcNow < burstUntil ? GlassFrameMs : Math.Min(GlassIdleMs, glassTimer.Interval.TotalMilliseconds * 1.5)); return; }
                 glassSum = t.Result.Item2;
+                // A change too faint to see (a clock ticking, a caret blinking behind the Dock) isn't worth bending every
+                // icon's glass again: keep the picture we have. Moving windows and real changes go through.
+                if (DateTime.UtcNow >= burstUntil && Faint(capPx, t.Result.Item3, shot.PixelWidth, shot.PixelHeight)) { glassTimer.Interval = TimeSpan.FromMilliseconds(GlassChangeMs); return; }
                 // a window moving behind the Dock: every frame; something changing by itself back there (a video,
                 // scrolling text): about 7 times a second is plenty and costs a fraction
                 glassTimer.Interval = TimeSpan.FromMilliseconds(DateTime.UtcNow < burstUntil ? GlassFrameMs : GlassChangeMs);
@@ -402,6 +418,7 @@ namespace OpenDock
         // Clear (Liquid Glass) icons: each icon is its own piece of glass, so what's behind it bends at its rim too.
         // The icon's picture keeps the symbol, sheen and rim; this is the refracted backdrop under it, taken from the
         // dock's capture where the icon really is (magnified, bouncing) and redone only when it moved or the picture changed.
+        double lensTol = 0.3; bool prevBusy;
         void LensIcon(DockItem it, double s, double bounce, double iconBase)
         {
             bool want = live && position == 0 && capPx != null && IconLook.OnGlass && it != drag && s > 0.05;
@@ -411,7 +428,7 @@ namespace OpenDock
             if (it.Lens == null) { it.Lens = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false }; face.Children.Insert(0, it.Lens); }
             double inset = slot * 16 / 256.0, tile = slot - 2 * inset;   // the glass tile inside the 256 px icon picture
             var r = new Rect(it.CX - slot * s / 2 + inset * s, iconBase - bounce - slot * s + inset * s, tile * s, tile * s);
-            if (it.LensVersion != capVersion || Math.Abs(r.X - it.LensAt.X) > 0.3 || Math.Abs(r.Y - it.LensAt.Y) > 0.3 || Math.Abs(r.Width - it.LensAt.Width) > 0.3)
+            if (it.LensVersion != capVersion || Math.Abs(r.X - it.LensAt.X) > lensTol || Math.Abs(r.Y - it.LensAt.Y) > lensTol || Math.Abs(r.Width - it.LensAt.Width) > lensTol)
             {
                 double sx = capW / Math.Max(1, capRect.Width), sy = capH / Math.Max(1, capRect.Height);
                 var cr = new Rect((r.X - capRect.X) * sx, (r.Y - capRect.Y) * sy, Math.Max(2, r.Width * sx), Math.Max(2, r.Height * sy));
@@ -1179,6 +1196,9 @@ namespace OpenDock
             last = now;
             Point m = CursorPos();
             bool busy = false;
+            // While icons are moving, an icon's glass is bent again only when it has moved a pixel or so (the eye can't
+            // tell, and it's the costliest part of a frame); the frame after everything stops redoes them exactly.
+            lensTol = hovering || prevBusy ? 1.2 : 0.3;
 
             double A = (magSlot / slot - 1) * mag, R = slot * 2.6;
             if (hovering && drag == null && !menuOpen && !dropActive)
@@ -1299,7 +1319,8 @@ namespace OpenDock
                 Canvas.SetLeft(label, at.X); Canvas.SetTop(label, at.Y);
             }
 
-            if (!busy && !hovering && drag == null && !dropActive && !menuOpen)
+            bool wasBusy = prevBusy; prevBusy = busy;
+            if (!busy && !wasBusy && !hovering && drag == null && !dropActive && !menuOpen)
             {
                 CompositionTarget.Rendering -= Frame;
                 looping = false;

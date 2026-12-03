@@ -23,6 +23,27 @@ namespace OpenDock
             e.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(170)));
         }
 
+        // New content arriving in place (a Settings pane, a folder's files, a column): it fades in as it rises a few points
+        // into place, quick enough never to be in the way.
+        public static void Enter(UIElement e, double rise = 10, int ms = 240)
+        {
+            if (e == null) return;
+            var move = e.RenderTransform as TranslateTransform;
+            if (move == null || move.IsFrozen) { move = new TranslateTransform(); e.RenderTransform = move; }
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(rise, 0, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease });
+            e.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(ms - 40)) { EasingFunction = ease });
+        }
+
+        // Something shown or hidden in a row or bar: it grows in / shrinks out and fades, then is collapsed once gone.
+        public static void Toggle(FrameworkElement e, bool show)
+        {
+            if (e == null) return;
+            if (show == (e.Visibility == Visibility.Visible) && e.Opacity > 0) return;
+            if (show) { e.Visibility = Visibility.Visible; Enter(e, 4, 200); }
+            else Disappear(e, delegate { e.Visibility = Visibility.Collapsed; e.BeginAnimation(UIElement.OpacityProperty, null); e.Opacity = 1; });
+        }
+
         public static void Disappear(UIElement e, Action done, double to = 0.95)
         {
             if (e == null) { if (done != null) done(); return; }

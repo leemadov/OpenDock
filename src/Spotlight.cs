@@ -33,7 +33,17 @@ namespace OpenDock
         public long Bytes;      // and size
         public Action Open;
         ImageSource icon;
-        public ImageSource Icon { get { return icon; } set { icon = value; if (PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs("Icon")); } }
+        // (a Loader fetches the picture the first time something asks for it: a tile that is never drawn never loads)
+        public Action<Entry> Loader;
+        public ImageSource Icon
+        {
+            get
+            {
+                if (Loader != null) { var l = Loader; Loader = null; System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() => l(this)), System.Windows.Threading.DispatcherPriority.Background); }
+                return icon;
+            }
+            set { icon = value; if (PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs("Icon")); }
+        }
         public Brush Tag { get; set; }                     // Finder: the colour tag's dot
         public bool HasTag { get { return Tag != null; } }
         public string Chevron { get { return IsDir && Open == null ? "\uE76C" : ""; } }   // Finder's Columns view: a folder opens another column

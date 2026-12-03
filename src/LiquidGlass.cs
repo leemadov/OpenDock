@@ -544,7 +544,7 @@ namespace OpenDock
         protected readonly Canvas canvas = new Canvas();
         protected readonly List<GlassTile> tiles = new List<GlassTile>();
         protected bool light;   // a bright backdrop (a white window behind): whiter glass and dark text, as macOS does
-        readonly DropShadowEffect shadow = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 3, Opacity = 0.3, Color = Colors.Black };
+        readonly DropShadowEffect shadow = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 3, Opacity = 0.3, Color = Colors.Black, RenderingBias = RenderingBias.Performance };
         static GlassPanel current;
         FrameworkElement anchor;
         DateTime hiddenAt;

@@ -83,7 +83,7 @@ namespace OpenDock
             if(primaryPane==null||!tabs.Contains(primaryPane)) primaryPane=tabs[0];
             if(activePane==null||(!tabs.Contains(activePane)&&activePane!=splitPane)) activePane=primaryPane;
             // macOS shows the tab bar only once there's more than one tab (or a split)
-            if(tabBar!=null) tabBar.Visibility=tabs.Count>1||splitPane!=null?Visibility.Visible:Visibility.Collapsed;
+            if(tabBar!=null) Motion.Toggle(tabBar,tabs.Count>1||splitPane!=null);
             tabStrip.Children.Clear();
             foreach(var p in tabs)
             {

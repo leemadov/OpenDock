@@ -49,9 +49,9 @@ namespace OpenDock
             hook = SetWindowsHookEx(13 /* WH_KEYBOARD_LL */, proc, GetModuleHandle(null), 0);
             // (the shortcuts are caught as they're pressed; this only notices a Snipping Tool window, a remote
             // session or a restarted window manager, so every 4 s is plenty)
-            poll = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            poll = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             int ticks = 0;
-            poll.Tick += delegate { Update(); if (++ticks % 4 == 0) WatchDwm(); };
+            poll.Tick += delegate { Update(); if (++ticks % 2 == 0) WatchDwm(); };
             poll.Start();
             Settings.Changed += Update;
             Update();
@@ -68,9 +68,8 @@ namespace OpenDock
         {
             try
             {
-                var p = Process.GetProcessesByName("dwm").FirstOrDefault();
-                int pid = p != null ? p.Id : 0;
-                if (p != null) p.Dispose();
+                int pid = 0;
+                foreach (var p in procs ?? Process.GetProcessesByName("dwm")) { if (pid == 0 && string.Equals(p.ProcessName, "dwm", StringComparison.OrdinalIgnoreCase)) pid = p.Id; }
                 if (pid == 0) return;
                 if (dwmPid == 0) { dwmPid = pid; return; }
                 if (pid != dwmPid) { dwmPid = pid; dwmChanged = DateTime.UtcNow; return; }
@@ -78,6 +77,8 @@ namespace OpenDock
                 {
                     dwmChanged = DateTime.MinValue;
                     App.Log(new Exception("dwm.exe restarted: starting GlassDock fresh"));
+                    // the wallpaper can stay black after the window manager comes back: set it again
+                    try { var w = Sys.WallpaperPath(); if (!string.IsNullOrEmpty(w) && System.IO.File.Exists(w)) Sys.SetWallpaper(w); } catch { }
                     App.Restart();
                 }
             }
@@ -85,27 +86,36 @@ namespace OpenDock
         }
 
         // Shown in captures while any reason holds; hidden again (live glass) once none does.
+        // The running programs, listed once per look (every name used to be a search of its own through all of them).
+        static Process[] procs;
         static void Update()
         {
             try
             {
                 bool always = Settings.ShowInCaptures;
                 bool remote = GetSystemMetrics(0x1000 /* SM_REMOTESESSION */) != 0;
-                bool key = DateTime.UtcNow < keyUntil, snipping = Snipping();
-                Glass.Lift(always || remote || key || snipping || RemoteTool());
+                bool key = DateTime.UtcNow < keyUntil;
+                bool snipping = false, tool = false;
+                if (!always && !remote && !key)
+                {
+                    procs = Process.GetProcesses();
+                    try { snipping = Snipping(); tool = RemoteTool(); }
+                    finally { }
+                }
+                Glass.Lift(always || remote || key || snipping || tool);
             }
             catch (Exception ex) { App.Log(ex); }
+            finally { if (procs != null) { var old = procs; procs = null; System.Threading.Tasks.Task.Run(() => { foreach (var p in old) p.Dispose(); }); } }
         }
 
         static bool Snipping()
         {
             bool open = false;
-            foreach (var name in Snippers)
-                foreach (var p in Process.GetProcessesByName(name))
-                {
-                    try { if (p.MainWindowHandle != IntPtr.Zero || name == "ScreenClippingHost") open = true; } catch { }
-                    p.Dispose();
-                }
+            foreach (var p in procs)
+            {
+                if (Array.IndexOf(Snippers, p.ProcessName) < 0 && !Snippers.Any(n => string.Equals(n, p.ProcessName, StringComparison.OrdinalIgnoreCase))) continue;
+                try { if (p.MainWindowHandle != IntPtr.Zero || string.Equals(p.ProcessName, "ScreenClippingHost", StringComparison.OrdinalIgnoreCase)) open = true; } catch { }
+            }
             return open;
         }
 
@@ -116,13 +126,8 @@ namespace OpenDock
         static readonly string[] RemoteTools = { "remoting_host", "remoting_desktop", "QuickAssist", "TeamViewer_Desktop", "AnyDesk", "rustdesk", "parsecd", "sunshine", "tvnserver", "winvnc", "vncserver", "UltraVNC", "Splashtop", "SRManager", "LogMeIn", "ScreenConnect.ClientService", "ScreenConnect.WindowsClient" };
         static bool RemoteTool()
         {
-            foreach (var name in RemoteTools)
-            {
-                var found = Process.GetProcessesByName(name);
-                bool any = found.Length > 0;
-                foreach (var p in found) p.Dispose();
-                if (any) return true;
-            }
+            foreach (var p in procs)
+                if (RemoteTools.Any(n => string.Equals(n, p.ProcessName, StringComparison.OrdinalIgnoreCase))) return true;
             return false;
         }
     }

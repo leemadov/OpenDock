@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -6,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Windows.Devices.Radios;
 
@@ -251,9 +253,42 @@ namespace OpenDock
         protected override void Prepare() { NowPlaying.Start(); Build(); }
         protected override void Refresh() { }
 
+        readonly List<GlassTile> noteTiles = new List<GlassTile>();   // the notifications' tiles (and Clear All), which Clear All sweeps away
+        double notesBlock;                                              // how much room they take
+        bool clearing;
+
+        // Clear All: the notifications slide off to the right one after another, fading as they go; then the rest of the
+        // panel (the date, the calendar, the widgets) glides up into the room they leave.
+        void SweepAway()
+        {
+            if (clearing) return;
+            clearing = true;
+            var sweep = noteTiles.ToList();
+            double block = notesBlock;
+            int i = 0;
+            foreach (var t in sweep.Skip(1).Concat(sweep.Take(1)))   // (Clear All itself goes last)
+            {
+                var delay = TimeSpan.FromMilliseconds(i++ * 55);
+                var time = TimeSpan.FromMilliseconds(230);
+                var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+                t.BeginAnimation(Canvas.LeftProperty, new DoubleAnimation(t.At.X, t.At.X + 90, time) { BeginTime = delay, EasingFunction = ease });
+                t.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, time) { BeginTime = delay, EasingFunction = ease });
+            }
+            Later(i * 55 + 240, () =>
+            {
+                Notify.Clear();
+                clearing = false;
+                if (!IsVisible) return;
+                Relayout(Build);
+                foreach (var t in tiles)
+                    t.BeginAnimation(Canvas.TopProperty, new DoubleAnimation(t.At.Y + block, t.At.Y, TimeSpan.FromMilliseconds(320)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            });
+        }
+
         void Build()
         {
             ClearTiles();
+            noteTiles.Clear(); notesBlock = 0;
             double w = Width - 2 * Pad, y = Pad;
             var now = DateTime.Now;
 
@@ -263,12 +298,14 @@ namespace OpenDock
                 var clear = Add(new GlassTile(new Rect(Pad + w - 86, y, 86, 26), 13) { Interactive = true, Cursor = Cursors.Hand });
                 var ct = Text("Clear All", 12, FontWeights.Medium); ct.HorizontalAlignment = HorizontalAlignment.Center;
                 clear.Body.Children.Add(ct);
-                clear.MouseLeftButtonUp += delegate { Notify.Clear(); Relayout(Build); };
+                noteTiles.Add(clear);
+                clear.MouseLeftButtonUp += delegate { SweepAway(); };
                 y += 26 + 8;
                 foreach (var n in Notify.History.Take(4))
                 {
                     var note = n;
                     var tile = Add(new GlassTile(new Rect(Pad, y, w, 66), 22) { Interactive = true, Cursor = Cursors.Hand });
+                    noteTiles.Add(tile);
                     var row = new DockPanel { Margin = new Thickness(12, 0, 14, 0) };
                     FrameworkElement icon = note.Icon != null || note.Glyph == null
                         ? (FrameworkElement)new Image { Source = note.Icon, Width = 32, Height = 32 }
@@ -288,6 +325,7 @@ namespace OpenDock
                     y += 66 + 8;
                 }
                 y += G - 8;
+                notesBlock = y - Pad;
             }
 
             var date = Add(new GlassTile(new Rect(Pad, y, w, 86), 28));

@@ -35,7 +35,7 @@ namespace OpenDock
 
         void ShowFocus()
         {
-            focusItem.Visibility = FocusMode.Active ? Visibility.Visible : Visibility.Collapsed;
+            if (focusItem.IsLoaded) Motion.Toggle(focusItem, FocusMode.Active); else focusItem.Visibility = FocusMode.Active ? Visibility.Visible : Visibility.Collapsed;
             focusGlyph.Text = FocusMode.Glyph;
             focusItem.ToolTip = FocusMode.Name;
         }

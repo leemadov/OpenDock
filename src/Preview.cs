@@ -106,8 +106,8 @@ namespace OpenDock
                 Native.PostMessage(w, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
                 e.Handled = true;
                 Unregister();
-                card.Visibility = Visibility.Collapsed;
-                if (row.Children.Cast<UIElement>().All(c => c.Visibility != Visibility.Visible)) Close2();
+                Motion.Disappear(card, delegate { card.Visibility = Visibility.Collapsed; Reflow(); });
+                if (row.Children.Cast<UIElement>().All(c => c == card || c.Visibility != Visibility.Visible)) Close2();
                 else Dispatcher.BeginInvoke(new Action(Reflow), DispatcherPriority.Loaded);
             };
             return card;

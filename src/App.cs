@@ -73,6 +73,8 @@ namespace OpenDock
         public static bool AppSwitcher = true;     // Alt+Tab shows OpenDock's app switcher instead of Windows'
         public static int CornerTopLeft = 0, CornerTopRight = 0, CornerBottomLeft = 0, CornerBottomRight = 0;   // Hot Corners (HotCorners.Actions)
         public static bool CustomDesktop = false;   // GlassDock draws the desktop icons (a Mac-style grid and right-click menu); Windows' own are switched off
+        public static bool GlassSlab = false;   // a floating Liquid Glass rectangle you can drag around the screen
+        public static int GlassSlabX = -100000, GlassSlabY = -100000;   // ...and where it was left
         public static bool DesktopIconsHidden = false;   // ...and they are all hidden
         public static bool VolumeHud = true;       // a Mac-style pill when the volume or brightness changes
         public static bool HideWindowsPopups = true;   // with banners on, Windows' own pop-up for each notification is switched off (one notification, not two)
@@ -567,6 +569,8 @@ namespace OpenDock
             uint snapshot = Native.RegisterWindowMessage("OpenDockSnapshot");
             uint lightsDump = Native.RegisterWindowMessage("OpenDockLightsDump");
             uint hudDemo = Native.RegisterWindowMessage("OpenDockHudDemo");
+            uint profile = Native.RegisterWindowMessage("OpenDockProfile");
+            var uiThread = System.Threading.Thread.CurrentThread;
             uint lockMsg = Native.RegisterWindowMessage("OpenDockLock");
             uint macAccent = Native.RegisterWindowMessage("OpenDockMacAccent");
             uint macRestore = Native.RegisterWindowMessage("OpenDockMacRestore");
@@ -581,6 +585,7 @@ namespace OpenDock
                 if (m == macRestore) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => { try { MacSetup.Restore(); } catch (Exception ex) { Log(ex); } })); }
                 if (m == 0x004A /* WM_COPYDATA */) { var folder = FinderDefault.Received(l); if (folder != null) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => FinderDefault.Open(folder))); return (IntPtr)1; } }
                 if (m == lightsDump) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(TrafficLights.Dump), DispatcherPriority.Background); }   // (for diagnosing: each light's title-bar picture saved)
+                if (m == profile) { handled = true; Profiler.Run(uiThread); }   // (for diagnosing: what the UI thread spends its time on, into prof.txt)
                 if (m == hudDemo) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(Hud.Demo), DispatcherPriority.Background); }   // (for diagnosing: shows the pill and saves a picture of it)
                 if (m == snapshot) { handled = true; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(SnapshotDocks), DispatcherPriority.Background); }
                 if (m == taskbarCreated) Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
@@ -638,6 +643,7 @@ namespace OpenDock
             Safe("One notification", WindowsBanners.Start);
             Safe("Volume and brightness display", Hud.Start);
             Safe("Desktop icons", CustomDesktop.Start);
+            Safe("Glass rectangle", GlassSlabHost.Start);
             Safe("App switcher", AppSwitcher.Start);
             Safe("App effects", AppEffects.Start);
             Safe("Drag to tile", DragTile.Start);
@@ -812,9 +818,13 @@ namespace OpenDock
         public static void Restart()
         {
             if (cleaned) return;
+            // (not more than 3 times in 10 minutes: a screen that keeps coming back black must not become a crash loop)
+            if (!MayRestart()) { Log(new Exception("restarted too often in the last 10 minutes: not restarting again")); return; }
             Cleanup();
             System.Diagnostics.Process.Start(Assembly.GetExecutingAssembly().Location, "--restart");
-            Environment.Exit(0);
+            // Environment.Exit from a timer sometimes dies in the runtime's shutdown (0xC0020001) with a crash report;
+            // everything has been put back by Cleanup, so the process just ends.
+            try { System.Diagnostics.Process.GetCurrentProcess().Kill(); } catch { Environment.Exit(0); }
         }
 
         static void Cleanup()

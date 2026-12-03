@@ -72,7 +72,7 @@ namespace OpenDock
         public static void Start()
         {
             StartKeys();
-            poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
             poll.Tick += delegate { try { Volume(); } catch (Exception ex) { App.Log(ex); } };
             poll.Start();
             brightPoll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2000) };

@@ -227,7 +227,7 @@ namespace OpenDock
             topEdge = Math.Max(work.Top, b.Top + (Settings.ShowMenuBar ? MenuBarWindow.H : 0)) + 10 - b.Top;
             rightEdge = work.Right - b.Left - 14;
             rows = Math.Max(1, (int)((work.Bottom - b.Top - topEdge - 100) / CellH));
-            canvas.Visibility = Settings.DesktopIconsHidden ? Visibility.Collapsed : Visibility.Visible;
+            if (canvas.IsLoaded) Motion.Toggle(canvas, !Settings.DesktopIconsHidden); else canvas.Visibility = Settings.DesktopIconsHidden ? Visibility.Collapsed : Visibility.Visible;
             if (!IsVisible) Show();
             Sink();
             LayoutAll(false);

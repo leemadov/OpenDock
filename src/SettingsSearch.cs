@@ -251,6 +251,7 @@ namespace OpenDock
             foreach (var h in shown) Row(g, ResultRow(h, q)).Tag = null;
             paneHost.Content = body;
             paneHost.ScrollToTop();
+            Motion.Enter(paneHost, 6, 180);
         }
 
         FrameworkElement ResultRow(Hit h, string q)
