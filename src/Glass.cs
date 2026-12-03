@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -94,6 +95,52 @@ namespace OpenDock
 
         // Newer Windows builds draw the wallpaper where screen capture can't see it: the bare desktop comes back
         // pure black. Paint those pixels from the wallpaper we already loaded, so the glass still shows it.
+        // The app windows on screen (visible, not minimized or hidden, not shell or GlassDock's own): what they show is real,
+        // even when it is pure black (a dark web page), so only the bare desktop is filled in from the wallpaper. The list is
+        // kept for a moment, so a burst of captures looks at the windows once.
+        static Native.RECT[] winRects = new Native.RECT[0];
+        static long winRectsAt;
+        static readonly object winLock = new object();
+        static readonly uint myPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+        static readonly System.Collections.Generic.HashSet<string> shellClasses = new System.Collections.Generic.HashSet<string> { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow" };
+
+        static Native.RECT[] AppWindows()
+        {
+            lock (winLock)
+            {
+                long now = Environment.TickCount;
+                if (now - winRectsAt < 120 && winRectsAt != 0) return winRects;
+                var list = new System.Collections.Generic.List<Native.RECT>();
+                var sb = new System.Text.StringBuilder(256);
+                Native.EnumWindows((h, l) =>
+                {
+                    if (!Native.IsWindowVisible(h) || Native.IsIconic(h) || Native.IsCloaked(h) || Native.GetWindowTextLength(h) == 0) return true;
+                    uint pid; Native.GetWindowThreadProcessId(h, out pid);
+                    if (pid == myPid) return true;
+                    sb.Clear(); Native.GetClassName(h, sb, 256);
+                    if (shellClasses.Contains(sb.ToString())) return true;
+                    Native.RECT r;
+                    if (Native.DwmGetWindowAttribute(h, 9, out r, 16) != 0 && !Native.GetWindowRect(h, out r)) return true;
+                    if (r.Right > r.Left && r.Bottom > r.Top) list.Add(r);
+                    return true;
+                }, IntPtr.Zero);
+                winRects = list.ToArray(); winRectsAt = now;
+                return winRects;
+            }
+        }
+
+        // How much of a screen rectangle (physical px) an app window covers, 0..1.
+        public static double CoverShare(int x, int y, int w, int h)
+        {
+            double area = 0, total = Math.Max(1, (double)w * h);
+            foreach (var r in AppWindows())
+            {
+                int ix = Math.Max(0, Math.Min(x + w, r.Right) - Math.Max(x, r.Left)), iy = Math.Max(0, Math.Min(y + h, r.Bottom) - Math.Max(y, r.Top));
+                area = Math.Max(area, (double)ix * iy);   // (the biggest one: windows overlap, and this only needs to say "mostly covered")
+            }
+            return Math.Min(1, area / total);
+        }
+
         static void FillDesktop(byte[] px, int x, int y, int w, int h, int sw, int sh)
         {
             var wp = Wallpaper.Flat;
@@ -107,6 +154,7 @@ namespace OpenDock
             if (d == null) return;
             var m = d.Bounds;
             int fw = Wallpaper.FlatW, fh = Wallpaper.FlatH;
+            var cover = AppWindows().Where(r => r.Right > x && r.Left < x + w && r.Bottom > y && r.Top < y + h).ToArray();   // real windows over this part of the screen
             double mw = Math.Max(1, m.Right - m.Left), mh = Math.Max(1, m.Bottom - m.Top);
             for (int j = 0; j < sh; j++)
             {
@@ -116,6 +164,13 @@ namespace OpenDock
                 {
                     int o = (j * sw + i) * 4;
                     if ((px[o] | px[o + 1] | px[o + 2]) != 0) continue;
+                    if (cover.Length > 0)
+                    {
+                        int sx = (int)(x + (i + 0.5) * w / sw), sy = y + (int)((j + 0.5) * h / sh);
+                        bool inWindow = false;
+                        for (int c = 0; c < cover.Length; c++) if (sx >= cover[c].Left && sx < cover[c].Right && sy >= cover[c].Top && sy < cover[c].Bottom) { inWindow = true; break; }
+                        if (inWindow) continue;   // black inside a window is that window's own black
+                    }
                     int fx = (int)((x + (i + 0.5) * w / sw - m.Left) * fw / mw);
                     if (fx < 0 || fx >= fw) continue;
                     int f = (fy * fw + fx) * 4;

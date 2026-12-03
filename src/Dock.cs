@@ -321,6 +321,13 @@ namespace OpenDock
         // The Dock checks its own glass every few seconds: still kept out of screen capture (if Windows dropped
         // that, the glass photographs itself and the background goes strange), a picture to bend, and not a black
         // one. Anything wrong is repaired on the spot; if it keeps going wrong, GlassDock starts fresh.
+        // A dark web page (or any window) behind the Dock is not a broken backdrop: only black with no window over it is.
+        bool CoveredByWindow()
+        {
+            double d = App.Dpi;
+            return Glass.CoverShare((int)Math.Round((Left + bgL) * d), (int)Math.Round((Top + bgTop) * d), (int)Math.Round(Math.Max(1, bgR - bgL) * d), (int)Math.Round(Math.Max(1, H - bgTop) * d)) > 0.3;
+        }
+
         void CheckGlass()
         {
             try
@@ -329,7 +336,7 @@ namespace OpenDock
                 var h = new WindowInteropHelper(this).Handle;
                 uint aff;
                 bool excluded = !GetWindowDisplayAffinity(h, out aff) || aff == 0x11;
-                bool black = capPx != null && Glass.BlackShare(capPx) > 0.5 && Liquid.Brightness(Wallpaper.Flat) > 0.08;
+                bool black = capPx != null && Glass.BlackShare(capPx) > 0.5 && Liquid.Brightness(Wallpaper.Flat) > 0.08 && !CoveredByWindow();
                 bool missing = position == 0 && (capPx == null || lensImg.Source == null) && (DateTime.UtcNow - lastCapture).TotalSeconds > 8;
                 if (excluded && !black && !missing) return;
                 App.Log(new Exception("Dock glass repaired:" + (excluded ? "" : " capture exclusion lost") + (black ? " black backdrop" : "") + (missing ? " no backdrop" : "")));

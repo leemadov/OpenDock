@@ -1928,7 +1928,6 @@ namespace OpenDock
             int selected = screens.FindIndex(s => s.Device == Settings.DisplayDevice);
             display.SelectedIndex = selected < 0 ? 0 : selected + 1;
             AddSwitch(dock, "Use GlassDock's desktop icons and right-click menu (hide them all from the menu)", Settings.CustomDesktop, v => Settings.CustomDesktop = v);
-            AddSwitch(dock, "Show a floating Liquid Glass rectangle (drag it anywhere)", Settings.GlassSlab, v => Settings.GlassSlab = v);
             AddSwitch(dock, "Show Dock on every display", Settings.DockOnAllDisplays, v => Settings.DockOnAllDisplays = v);
             AddChoice(dock, "Menu bar / single Dock display", display, () => Settings.DisplayDevice = display.SelectedIndex == 0 ? "" : screens[display.SelectedIndex - 1].Device);
             AddSwitch(dock, "Live glass (hides windows from screen capture)", Settings.LiveGlass, v => Settings.LiveGlass = v);

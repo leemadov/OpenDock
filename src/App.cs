@@ -73,8 +73,6 @@ namespace OpenDock
         public static bool AppSwitcher = true;     // Alt+Tab shows OpenDock's app switcher instead of Windows'
         public static int CornerTopLeft = 0, CornerTopRight = 0, CornerBottomLeft = 0, CornerBottomRight = 0;   // Hot Corners (HotCorners.Actions)
         public static bool CustomDesktop = false;   // GlassDock draws the desktop icons (a Mac-style grid and right-click menu); Windows' own are switched off
-        public static bool GlassSlab = false;   // a floating Liquid Glass rectangle you can drag around the screen
-        public static int GlassSlabX = -100000, GlassSlabY = -100000;   // ...and where it was left
         public static bool DesktopIconsHidden = false;   // ...and they are all hidden
         public static bool VolumeHud = true;       // a Mac-style pill when the volume or brightness changes
         public static bool HideWindowsPopups = true;   // with banners on, Windows' own pop-up for each notification is switched off (one notification, not two)
@@ -643,7 +641,6 @@ namespace OpenDock
             Safe("One notification", WindowsBanners.Start);
             Safe("Volume and brightness display", Hud.Start);
             Safe("Desktop icons", CustomDesktop.Start);
-            Safe("Glass rectangle", GlassSlabHost.Start);
             Safe("App switcher", AppSwitcher.Start);
             Safe("App effects", AppEffects.Start);
             Safe("Drag to tile", DragTile.Start);
