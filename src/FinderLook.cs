@@ -19,6 +19,7 @@ namespace OpenDock
         const string TagPrefix = "::tag:";
         const string RecentsLocation = "::recents";
         const string PhotosLocation = "::photos";
+        const string TrashLocation = "::trash";
 
         static readonly HashSet<string> PhotoTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".heic", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".dng", ".cr2", ".nef", ".arw" };
 
@@ -81,6 +82,63 @@ namespace OpenDock
             return list;
         }
 
+        // The Trash, inside Finder: what's in the Recycle Bin, with the names it had and the day each was thrown away.
+        // Windows' shell does the listing (the Recycle Bin is a shell folder); it needs its own single-threaded apartment.
+        static void OnSta(Action work)
+        {
+            var t = new System.Threading.Thread(() => { try { work(); } catch (Exception ex) { App.Log(ex); } });
+            t.SetApartmentState(System.Threading.ApartmentState.STA);
+            t.Start(); t.Join();
+        }
+
+        static List<Entry> TrashEntries()
+        {
+            var list = new List<Entry>();
+            OnSta(() =>
+            {
+                dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+                dynamic bin = sh.NameSpace(10);
+                foreach (dynamic it in bin.Items())
+                {
+                    string p = (string)it.Path, name = (string)it.Name;
+                    if (string.IsNullOrEmpty(p)) continue;
+                    bool isDir = Directory.Exists(p);
+                    string ext = System.IO.Path.GetExtension(p);
+                    if (!isDir && ext.Length > 0 && !name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) name += ext;
+                    string deleted = ((string)bin.GetDetailsOf(it, 2) ?? "").Replace("‎", "").Replace("‏", "").Trim();
+                    DateTime when; if (!DateTime.TryParse(deleted, out when)) when = DateTime.MinValue;
+                    long bytes = 0; try { if (!isDir) bytes = new FileInfo(p).Length; } catch { }
+                    var en = new Entry { Name = name, Path = p, IsDir = isDir, Kind = isDir ? "Folder" : ext.TrimStart('.').ToUpperInvariant() + " file",
+                        When = when, Modified = deleted, Added = when, AddedText = deleted };
+                    if (!isDir) { en.Bytes = bytes; en.SizeText = Size(bytes); }
+                    list.Add(en);
+                }
+            });
+            list.Sort((a, b) => b.When.CompareTo(a.When));
+            return list;
+        }
+
+        [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int SHEmptyRecycleBin(IntPtr h, string root, uint flags);
+
+        // Put Back / Delete Immediately on the selected items: Windows' own verbs, which ask before deleting for good.
+        void TrashAct(string verb)
+        {
+            var chosen = new HashSet<string>(Selected(), StringComparer.OrdinalIgnoreCase);
+            if (chosen.Count == 0) return;
+            System.Threading.Tasks.Task.Run(() => OnSta(() =>
+            {
+                dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+                foreach (dynamic it in sh.NameSpace(10).Items()) if (chosen.Contains((string)it.Path)) it.InvokeVerb(verb);
+            })).ContinueWith(t => { if (!paneClosed && path == TrashLocation) Load(); }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        void EmptyTrash()
+        {
+            var owner = new System.Windows.Interop.WindowInteropHelper(host ?? this).Handle;
+            System.Threading.Tasks.Task.Run(() => SHEmptyRecycleBin(owner, null, 0))
+                .ContinueWith(t => { if (!paneClosed && path == TrashLocation) Load(); }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
         // Where a folder is, for the title ("Documents — Local"): this PC, OneDrive, a removable drive, the network.
         static string LocationKind(string p)
         {
@@ -107,6 +165,7 @@ namespace OpenDock
             if (p == AppsLocation) return "Applications";
             if (p == RecentsLocation) return "Recents";
             if (p == PhotosLocation) return "Photos";
+            if (p == TrashLocation) return "Trash";
             int tag = TagOf(p);
             if (tag >= 0) return FolderLook.Names[tag];
             return p;

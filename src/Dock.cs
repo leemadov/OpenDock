@@ -325,7 +325,8 @@ namespace OpenDock
         bool CoveredByWindow()
         {
             double d = App.Dpi;
-            return Glass.CoverShare((int)Math.Round((Left + bgL) * d), (int)Math.Round((Top + bgTop) * d), (int)Math.Round(Math.Max(1, bgR - bgL) * d), (int)Math.Round(Math.Max(1, H - bgTop) * d)) > 0.3;
+            var p = Physical(new Rect(bgL, bgTop, Math.Max(1, bgR - bgL), Math.Max(1, H - bgTop)));
+            return Glass.CoverShare((int)Math.Round((Left + p.Left) * d), (int)Math.Round((Top + p.Top) * d), (int)Math.Round(Math.Max(1, p.Width) * d), (int)Math.Round(Math.Max(1, p.Height) * d)) > 0.3;
         }
 
         void CheckGlass()
@@ -337,7 +338,7 @@ namespace OpenDock
                 uint aff;
                 bool excluded = !GetWindowDisplayAffinity(h, out aff) || aff == 0x11;
                 bool black = capPx != null && Glass.BlackShare(capPx) > 0.5 && Liquid.Brightness(Wallpaper.Flat) > 0.08 && !CoveredByWindow();
-                bool missing = position == 0 && (capPx == null || lensImg.Source == null) && (DateTime.UtcNow - lastCapture).TotalSeconds > 8;
+                bool missing = (capPx == null || lensImg.Source == null) && (DateTime.UtcNow - lastCapture).TotalSeconds > 8;
                 if (excluded && !black && !missing) return;
                 App.Log(new Exception("Dock glass repaired:" + (excluded ? "" : " capture exclusion lost") + (black ? " black backdrop" : "") + (missing ? " no backdrop" : "")));
                 if ((DateTime.UtcNow - firstRepair).TotalMinutes > 2) { firstRepair = DateTime.UtcNow; repairs = 0; }
@@ -405,15 +406,16 @@ namespace OpenDock
         // Bends the captured backdrop at the pane's edge -- only when the pane moved or the picture changed.
         void LensPane(Rect pane, double radius)
         {
-            if (!live || position != 0 || capPx == null || pane.Width < 4 || pane.Height < 4) { lensImg.Visibility = Visibility.Collapsed; return; }
+            if (!live || capPx == null || pane.Width < 4 || pane.Height < 4) { lensImg.Visibility = Visibility.Collapsed; return; }
             if (lensDirty || Math.Abs(pane.X - lensAt.X) > 0.3 || Math.Abs(pane.Width - lensAt.Width) > 0.3 || Math.Abs(pane.Y - lensAt.Y) > 0.3 || Math.Abs(pane.Height - lensAt.Height) > 0.3)
             {
                 double sx = capW / Math.Max(1, capRect.Width), sy = capH / Math.Max(1, capRect.Height);
                 var r = new Rect((pane.X - capRect.X) * sx, (pane.Y - capRect.Y) * sy, pane.Width * sx, pane.Height * sy);
                 double lh, la;
-                Liquid.Strength(pane.Height, out lh, out la);
+                Liquid.Strength(Math.Min(pane.Width, pane.Height), out lh, out la);   // (the thickness: a side Dock is tall, not thin)
                 // the Dock reads as a thick slab of glass: its rounded sides lit (see Liquid.Bevel)
-                lensImg.Source = Liquid.Smear(Liquid.Lens(capPx, capW, capH, r, radius * sy, lh * sy, la * Liquid.Pull * sy, false, 0, 1.5, 1, 1, Liquid.Falloff), radius * sy, lh * sy, Liquid.RimSmear * sy);
+                lh *= 0.6;   // the bent band under the top edge: thinner, so the reflection sits higher
+                lensImg.Source = Liquid.Smear(Liquid.Lens(capPx, capW, capH, r, radius * sy, lh * sy, la * Liquid.Pull * sy, false, 0, 1.5, 0.7, 0.55, Liquid.Falloff), radius * sy, lh * sy, Liquid.RimSmear * sy);
                 lensAt = pane; lensDirty = false;
             }
             Canvas.SetLeft(lensImg, pane.X); Canvas.SetTop(lensImg, pane.Y);
@@ -428,13 +430,13 @@ namespace OpenDock
         double lensTol = 0.3; bool prevBusy;
         void LensIcon(DockItem it, double s, double bounce, double iconBase)
         {
-            bool want = live && position == 0 && capPx != null && IconLook.OnGlass && it != drag && s > 0.05;
+            bool want = live && capPx != null && IconLook.OnGlass && it != drag && s > 0.05;
             if (!want) { if (it.Lens != null) it.Lens.Visibility = Visibility.Collapsed; return; }
             var face = it.Root.Child as Grid;
             if (face == null) return;
             if (it.Lens == null) { it.Lens = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false }; face.Children.Insert(0, it.Lens); }
             double inset = slot * 16 / 256.0, tile = slot - 2 * inset;   // the glass tile inside the 256 px icon picture
-            var r = new Rect(it.CX - slot * s / 2 + inset * s, iconBase - bounce - slot * s + inset * s, tile * s, tile * s);
+            var r = Physical(new Rect(it.CX - slot * s / 2 + inset * s, iconBase - bounce - slot * s + inset * s, tile * s, tile * s));   // (window coordinates, like the capture)
             if (it.LensVersion != capVersion || Math.Abs(r.X - it.LensAt.X) > lensTol || Math.Abs(r.Y - it.LensAt.Y) > lensTol || Math.Abs(r.Width - it.LensAt.Width) > lensTol)
             {
                 double sx = capW / Math.Max(1, capRect.Width), sy = capH / Math.Max(1, capRect.Height);

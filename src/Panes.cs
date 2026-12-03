@@ -749,19 +749,22 @@ namespace OpenDock
         static Color Hx(string hex) { return (Color)ColorConverter.ConvertFromString(hex); }
         Brush C(string light, string darkHex) { return new SolidColorBrush(Hx(dark ? darkHex : light)); }
 
-        AboutWindow() : base(false)
+        AboutWindow() : base(true)   // glass, like Settings and Finder: the wallpaper shows through, with a lit rim
         {
             Title = "About This PC";
             Icon = Art.Computer;
             Width = 280 * Scale; Height = 499 * Scale; ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            Background = C("#E0E0E0", "#2B2B2B");
             page.LayoutTransform = new ScaleTransform(Scale, Scale);   // Apple's layout, drawn a quarter bigger
             Layout.Children.Add(page);
+            Glow();
             Lights();
             Device();
+            Rim();
 
-            var more = new Border { Width = 88, Height = 20, CornerRadius = new CornerRadius(5), Background = C("#C6C6C6", "#5C5C5C"), Cursor = Cursors.Hand };
+            var more = new Border { Width = 88, Height = 20, CornerRadius = new CornerRadius(10), Cursor = Cursors.Hand,
+                Background = new LinearGradientBrush(dark ? Color.FromArgb(0x55, 255, 255, 255) : Color.FromArgb(0xE6, 255, 255, 255), dark ? Color.FromArgb(0x26, 255, 255, 255) : Color.FromArgb(0x70, 255, 255, 255), 90),
+                BorderBrush = new SolidColorBrush(dark ? Color.FromArgb(0x40, 255, 255, 255) : Color.FromArgb(0x30, 0, 0, 0)), BorderThickness = new Thickness(0.5) };
             var label = Label("More Info…", 13, C("#3B3B3B", "#E6E6E6"), FontWeights.Normal);
             label.HorizontalAlignment = HorizontalAlignment.Center; label.VerticalAlignment = VerticalAlignment.Center; label.Margin = new Thickness(0, -4, 0, 0);
             more.Child = label;
@@ -815,6 +818,34 @@ namespace OpenDock
             t.Width = 260; t.TextAlignment = TextAlignment.Center; t.TextTrimming = TextTrimming.CharacterEllipsis;
             Put(t, 10, capTop);
             return t;
+        }
+
+        // A soft light behind the device, and a hairline between the device and its details.
+        void Glow()
+        {
+            var halo = new Ellipse { Width = 260, Height = 170, IsHitTestVisible = false,
+                Fill = new RadialGradientBrush(Color.FromArgb(dark ? (byte)0x50 : (byte)0x90, 255, 255, 255), Color.FromArgb(0, 255, 255, 255)) };
+            Canvas.SetLeft(halo, 10); Canvas.SetTop(halo, 52);
+            page.Children.Add(halo);
+            var line = new System.Windows.Shapes.Rectangle { Width = 200, Height = 1, IsHitTestVisible = false, Fill = new LinearGradientBrush(new GradientStopCollection {
+                new GradientStop(Color.FromArgb(0, 128, 128, 128), 0), new GradientStop(Color.FromArgb(0x55, 128, 128, 128), 0.5), new GradientStop(Color.FromArgb(0, 128, 128, 128), 1) }, 0) };
+            Canvas.SetLeft(line, 40); Canvas.SetTop(line, 286);
+            page.Children.Add(line);
+        }
+
+        // The window's lit edge: a bright hairline at the top fading down the sides.
+        void Rim()
+        {
+            var rim = new Border { Width = 280, Height = 499, IsHitTestVisible = false, BorderThickness = new Thickness(1),
+                BorderBrush = new LinearGradientBrush(Color.FromArgb(dark ? (byte)0x70 : (byte)0xC0, 255, 255, 255), Color.FromArgb(dark ? (byte)0x14 : (byte)0x30, 255, 255, 255), 90) };
+            page.Children.Add(rim);
+        }
+
+        // A diagonal glare across a screen, as on glass.
+        static Border Glare(double w, double h, double r)
+        {
+            return new Border { Width = w, Height = h, CornerRadius = new CornerRadius(r), IsHitTestVisible = false,
+                Background = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(0x4A, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0x10, 255, 255, 255), 0.42), new GradientStop(Color.FromArgb(0, 255, 255, 255), 0.43) }, new Point(0, 0), new Point(1, 1)) };
         }
 
         // Only close works in About This Mac; minimize and zoom are hollow, disabled circles.
@@ -873,6 +904,7 @@ namespace OpenDock
                 var notch = new Border { Width = 26, Height = 2.5, CornerRadius = new CornerRadius(0, 0, 2, 2), Background = rim };
                 Canvas.SetLeft(notch, cx - 13); Canvas.SetTop(notch, bottom - 7);
                 page.Children.Add(lid); page.Children.Add(deck); page.Children.Add(notch);
+                var gl = Glare(w - 8, h - 10, 2); Canvas.SetLeft(gl, cx - w / 2 + 4); Canvas.SetTop(gl, bottom - 7 - h + 4); page.Children.Add(gl);
             }
             else
             {
@@ -886,6 +918,7 @@ namespace OpenDock
                     Child = new Border { CornerRadius = new CornerRadius(1.5), Background = screen } };
                 Canvas.SetLeft(mon, cx - w / 2); Canvas.SetTop(mon, monTop);
                 page.Children.Add(neck); page.Children.Add(foot); page.Children.Add(mon);
+                var gl = Glare(w - 6, h - 6, 1.5); Canvas.SetLeft(gl, cx - w / 2 + 3); Canvas.SetTop(gl, monTop + 3); page.Children.Add(gl);
             }
         }
     }

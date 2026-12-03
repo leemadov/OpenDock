@@ -429,7 +429,6 @@ namespace OpenDock
             {
                 var s = side.SelectedItem as SideEntry;
                 if (s == null || s.IsHeader) return;
-                if (s.Path == "trash") { Launcher.Shell("shell:RecycleBinFolder"); return; }
                 if (s.Path != path) Go(s.Path);
             };
             Grid.SetRow(side, 1);
@@ -542,7 +541,7 @@ namespace OpenDock
             {
                 var t = SideUnder(e.OriginalSource);
                 e.Effects = !e.Data.GetDataPresent(DataFormats.FileDrop) || !SideAccepts(t) ? DragDropEffects.None
-                    : t.Path == "trash" ? e.AllowedEffects&DragDropEffects.Move : TransferEffect(e.Data.GetData(DataFormats.FileDrop) as string[],t.Path,e.KeyStates,e.AllowedEffects);
+                    : t.Path == TrashLocation ? e.AllowedEffects&DragDropEffects.Move : TransferEffect(e.Data.GetData(DataFormats.FileDrop) as string[],t.Path,e.KeyStates,e.AllowedEffects);
                 e.Handled = true;
             };
             side.Drop += (s, e) =>
@@ -550,7 +549,7 @@ namespace OpenDock
                 var t = SideUnder(e.OriginalSource);
                 var dropped = e.Data.GetData(DataFormats.FileDrop) as string[];
                 if (dropped == null || !SideAccepts(t)) { e.Effects=DragDropEffects.None; e.Handled=true; return; }
-                if (t.Path == "trash") { e.Effects=e.AllowedEffects&DragDropEffects.Move; if(e.Effects!=DragDropEffects.None) Launcher.Recycle(dropped); e.Handled=true; }
+                if (t.Path == TrashLocation) { e.Effects=e.AllowedEffects&DragDropEffects.Move; if(e.Effects!=DragDropEffects.None) Launcher.Recycle(dropped); e.Handled=true; }
                 else DropInto(dropped, t.Path, e);
             };
             files.MouseDoubleClick += (s, e) => { var en = Under(e.OriginalSource); if (en != null) Open(en); };
@@ -783,7 +782,7 @@ namespace OpenDock
             if (!string.IsNullOrEmpty(oneDrive) && Directory.Exists(oneDrive)) list.Add(new SideEntry { Name = "OneDrive", Glyph = "\uE753", Path = oneDrive });
             foreach (var d in DriveInfo.GetDrives().Where(d => d.IsReady))
                 list.Add(new SideEntry { Name = DriveName(d), Glyph = d.DriveType == DriveType.Removable ? "" : "", Path = d.RootDirectory.FullName });
-            list.Add(new SideEntry { Name = "Trash", Glyph = "", Path = "trash" });
+            list.Add(new SideEntry { Name = "Trash", Glyph = "", Path = TrashLocation });
             list.Add(new SideEntry { Name = "Tags", IsHeader = true });
             for (int i = 0; i < FolderLook.Names.Length; i++)
                 list.Add(new SideEntry { Name = FolderLook.Names[i], Dot = Theme.B(FolderLook.Hex[i]), Path = TagPrefix + i });
@@ -868,6 +867,7 @@ namespace OpenDock
             }
             if (TagOf(path) >= 0) { Fill(TaggedEntries(TagOf(path)), id); return; }
             if (path == PhotosLocation) { Task.Run(() => PhotoEntries()).ContinueWith(t => { if (!t.IsFaulted) Fill(t.Result, id); }, TaskScheduler.FromCurrentSynchronizationContext()); return; }
+            if (path == TrashLocation) { Task.Run(() => TrashEntries()).ContinueWith(t => { if (!t.IsFaulted) Fill(t.Result, id); }, TaskScheduler.FromCurrentSynchronizationContext()); return; }
             if (path == RecentsLocation) { Task.Run(() => RecentEntries()).ContinueWith(t => { if (!t.IsFaulted) Fill(t.Result, id); }, TaskScheduler.FromCurrentSynchronizationContext()); return; }
             string dir = path;
             bool showHidden = Settings.ShowHiddenFiles; int sort = Settings.FinderOrder;
@@ -1203,7 +1203,7 @@ namespace OpenDock
             if (e.Key == Key.Escape && QuickLook.IsOpen) { QuickLook.CloseIfOpen(); e.Handled = true; return; }
             if (e.Key == Key.Enter && sel != null) { foreach (var x in files.SelectedItems.Cast<Entry>().ToList()) Open(x); e.Handled = true; }
             else if (e.Key == Key.F2 && Keyboard.Modifiers == ModifierKeys.None) { RenameSelection(); e.Handled = true; }
-            else if (e.Key == Key.Delete && path != AppsLocation) { Launcher.Recycle(Selected()); e.Handled = true; }
+            else if (e.Key == Key.Delete && path != AppsLocation && path != TrashLocation) { Launcher.Recycle(Selected()); e.Handled = true; }
             else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control) CopySelection();
             else if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control) Paste();
         }
@@ -1301,7 +1301,7 @@ namespace OpenDock
         // Sidebar folders (and Trash) accept drops too, like the macOS Finder sidebar.
         static bool SideAccepts(SideEntry t)
         {
-            return t != null && !t.IsHeader && (t.Path == "trash" || (t.Path != null && t.Path != AppsLocation && Directory.Exists(t.Path)));
+            return t != null && !t.IsHeader && (t.Path == TrashLocation || (t.Path != null && t.Path != AppsLocation && Directory.Exists(t.Path)));
         }
 
         void OnContext(object s, MouseButtonEventArgs e)
@@ -1309,6 +1309,19 @@ namespace OpenDock
             var en = Under(e.OriginalSource);
             var cm = new ContextMenu();
             Action<string, Action, bool> add = (text, a, enabled) => { var mi = new MenuItem { Header = text, IsEnabled = enabled }; mi.Click += delegate { a(); }; cm.Items.Add(mi); };
+            if (path == TrashLocation)
+            {
+                if (en != null)
+                {
+                    if (!files.SelectedItems.Contains(en)) files.SelectedItem = en;
+                    add("Open", () => Open(en), true);
+                    add("Put Back", () => TrashAct("undelete"), true);
+                    add("Delete Immediately…", () => TrashAct("delete"), true);
+                    cm.Items.Add(new Separator());
+                }
+                add("Empty Trash…", EmptyTrash, true);
+                cm.IsOpen = true; e.Handled = true; return;
+            }
             if (en != null)
             {
                 if (!files.SelectedItems.Contains(en)) files.SelectedItem = en;

@@ -97,7 +97,7 @@ namespace OpenDock
             r["WinGlass"] = Tint(Dark ? "#991E1E1E" : "#8CFFFFFF");
             r["Card"] = B(Dark ? "#4D3A3A3C" : "#B3FFFFFF");   // grouped rows in System Settings
             r["MenuGlass"] = Tint(Dark ? "#8C2B2B2D" : "#80F6F6F6");
-            r["DockSheen"] = Fade(Dark ? "#1AFFFFFF" : "#3DFFFFFF", "#00FFFFFF", 0.6);
+            r["DockSheen"] = Fade(Dark ? "#1AFFFFFF" : "#33FFFFFF", "#00FFFFFF", 0.18);
             // Finder's macOS 26 pieces: the floating sidebar and the glass capsules in the toolbar.
             r["SidePane"] = Tint(Dark ? "#8C323236" : "#B8FAFAFC");
             r["SidePaneEdge"] = B(Dark ? "#26FFFFFF" : "#14000000");
