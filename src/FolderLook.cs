@@ -138,25 +138,44 @@ namespace OpenDock
 
         static readonly Dictionary<string, ImageSource> cache = new Dictionary<string, ImageSource>();
 
-        public static ImageSource Icon(string path)
+        // How many things are in a folder, up to 3 (hidden and system files don't count): what Finder's folder picture shows.
+        public static int Inside(string dir)
+        {
+            try
+            {
+                int n = 0;
+                foreach (var fi in new System.IO.DirectoryInfo(dir).EnumerateFileSystemInfos())
+                {
+                    if ((fi.Attributes & (System.IO.FileAttributes.Hidden | System.IO.FileAttributes.System)) != 0 || fi.Name.StartsWith(".")) continue;
+                    if (++n >= 3) break;
+                }
+                return n;
+            }
+            catch { return 0; }
+        }
+
+        // `inside`: -1 an ordinary solid folder; 0..3 a folder that is a little see-through, with that many sheets of paper
+        // showing through its front when it has something in it (Finder's folders).
+        public static ImageSource Icon(string path, int inside = -1)
         {
             var color = ColorFor(path);
             string symbol = SymbolOf(path) ?? Special(path);
-            string key = color + "|" + symbol + "|" + Theme.Dark;
+            string key = color + "|" + symbol + "|" + Theme.Dark + "|" + inside;
             ImageSource img;
             if (cache.TryGetValue(key, out img)) return img;
-            try { img = Draw(color, symbol, Theme.Dark); }
+            try { img = Draw(color, symbol, Theme.Dark, 128, inside); }
             catch (Exception ex) { App.Log(ex); img = null; }
             if (cache.Count > 200) cache.Clear();
             cache[key] = img;
             return img;
         }
 
+        static Color WithAlpha(Color c, byte a) { return Color.FromArgb(a, c.R, c.G, c.B); }
         static Color Shade(Color c, double k) { return Color.FromRgb((byte)(c.R * k), (byte)(c.G * k), (byte)(c.B * k)); }
         static Color Lift(Color c, double k) { return Color.FromRgb((byte)(c.R + (255 - c.R) * k), (byte)(c.G + (255 - c.G) * k), (byte)(c.B + (255 - c.B) * k)); }
 
         // A 128 px folder: the back with its tab, then the front panel a little lower, lit from above.
-        public static BitmapSource Draw(Color c, string symbol, bool dark, int px = 128)
+        public static BitmapSource Draw(Color c, string symbol, bool dark, int px = 128, int inside = -1)
         {
             const double S = 128;
             var root = new Grid { Width = S, Height = S };
@@ -173,11 +192,29 @@ namespace OpenDock
             f.Segments.Add(new LineSegment(new Point(10, 96), true));
             back.Figures.Add(f);
             canvas.Children.Add(new System.Windows.Shapes.Path { Data = back, Fill = new LinearGradientBrush(Shade(c, 0.86), Shade(c, 0.80), 90) });
-            // the front panel
+            // what's inside: sheets of paper between the back and the front, fanned a little (only for a see-through folder)
+            if (inside > 0)
+            {
+                var paper = dark ? Color.FromRgb(0xE2, 0xE2, 0xE6) : Color.FromRgb(0xFA, 0xFA, 0xFC);
+                double[] angle = inside == 1 ? new[] { 0.0 } : inside == 2 ? new[] { -5.0, 3.0 } : new[] { -7.0, 0.0, 6.0 };
+                for (int i = 0; i < angle.Length; i++)
+                {
+                    var sheet = new Border { Width = 82, Height = 64, CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(paper), BorderThickness = new Thickness(0.8), BorderBrush = new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)),
+                        RenderTransformOrigin = new Point(0.5, 1), RenderTransform = new RotateTransform(angle[i]) };
+                    // a few faint lines of text on it
+                    var lines = new StackPanel { Margin = new Thickness(9, 10, 9, 0), VerticalAlignment = VerticalAlignment.Top };
+                    for (int l = 0; l < 3; l++) lines.Children.Add(new Border { Height = 3, Margin = new Thickness(0, 0, l == 2 ? 36 : 0, 6), CornerRadius = new CornerRadius(1.5), Background = new SolidColorBrush(Color.FromArgb(55, 0, 0, 0)) });
+                    sheet.Child = lines;
+                    Canvas.SetLeft(sheet, 23); Canvas.SetTop(sheet, 24 + (angle.Length - 1 - i) * 2.5);
+                    canvas.Children.Add(sheet);
+                }
+            }
+            // the front panel (a little see-through in Finder, so what's inside shows)
+            byte glass = inside >= 0 ? (byte)0xC4 : (byte)0xFF;
             var front = new Border
             {
                 Width = 108, Height = 70, CornerRadius = new CornerRadius(8),
-                Background = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Lift(c, 0.16), 0), new GradientStop(c, 0.55), new GradientStop(Shade(c, 0.94), 1) }, new Point(0, 0), new Point(0, 1)),
+                Background = new LinearGradientBrush(new GradientStopCollection { new GradientStop(WithAlpha(Lift(c, 0.16), glass), 0), new GradientStop(WithAlpha(c, glass), 0.55), new GradientStop(WithAlpha(Shade(c, 0.94), glass), 1) }, new Point(0, 0), new Point(0, 1)),
                 BorderThickness = new Thickness(0, 1.2, 0, 0), BorderBrush = new SolidColorBrush(Color.FromArgb(150, 255, 255, 255)),
                 Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1.5, Direction = 270, Opacity = 0.22 }
             };

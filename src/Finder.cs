@@ -648,6 +648,7 @@ namespace OpenDock
             Layout.PreviewKeyDown += (s, e) =>
             {
                 if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control) { GoToFolder(); e.Handled = true; }
+                else if (!(Keyboard.FocusedElement is TextBox) && FileShortcut(e)) e.Handled = true;   // Ctrl+A, Delete, Shift+Delete, Ctrl+X/C/V... wherever the focus is in the window
                 else if (address.IsKeyboardFocusWithin) return;
                 else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) { OpenSearch(); e.Handled = true; }
                 else if (e.Key == Key.OemPeriod && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)) { ToggleHidden(); e.Handled = true; }   // macOS: Cmd+Shift+.
@@ -1163,7 +1164,12 @@ namespace OpenDock
         void LoadIcon(Entry e, int picturePx = 128)
         {
             string ext = System.IO.Path.GetExtension(e.Path);
-            if (e.IsDir) e.Icon = FolderLook.Icon(e.Path);
+            if (e.IsDir)
+            {
+                // a little see-through, with its files showing: what's in it is looked at off the UI thread, then the picture is set once
+                string dir = e.Path;
+                Task.Run(() => FolderLook.Inside(dir)).ContinueWith(t => e.Icon = FolderLook.Icon(dir, t.IsFaulted ? 0 : t.Result), TaskScheduler.FromCurrentSynchronizationContext());
+            }
             else if (thumbs.Contains(ext)) Icons.Get(e.Path, false, i => e.Icon = i, picturePx, false);
             else if (ownIcon.Contains(ext)) Icons.Get(e.Path, false, i => e.Icon = i, 96);
             else Icons.Get(e.Path, false, i => e.Icon = i, 96, true, "ext" + ext);
@@ -1262,6 +1268,57 @@ namespace OpenDock
             return d != null ? ((ListBoxItem)d).DataContext as Entry : null;
         }
 
+        // The file shortcuts, for the whole window (not only while the list has the keyboard: after a click in the sidebar
+        // or a new folder it doesn't). Not while typing in a box (the address, the filter, a rename).
+        bool FileShortcut(KeyEventArgs e)
+        {
+            var mod = Keyboard.Modifiers;
+            if (e.Key == Key.A && mod == ModifierKeys.Control) { if (columnsView || path == AppsLocation) return false; files.SelectAll(); return true; }
+            if (columnsView) return false;   // Columns has its own keys
+            if (path == TrashLocation)
+            {
+                if (e.Key == Key.Delete && (mod == ModifierKeys.None || mod == ModifierKeys.Shift)) { TrashAct("delete"); return true; }   // in the Trash: gone for good (Windows asks)
+                return false;
+            }
+            if (path == AppsLocation) return false;
+            if (e.Key == Key.Delete && mod == ModifierKeys.None) { Launcher.Recycle(Selected()); return true; }
+            if (e.Key == Key.Back && mod == ModifierKeys.Control) { Launcher.Recycle(Selected()); return true; }   // macOS: Cmd+Delete moves to the Trash
+            if (e.Key == Key.Delete && mod == ModifierKeys.Shift) { DeleteForGood(Selected()); return true; }
+            if (e.Key == Key.C && mod == ModifierKeys.Control) { CopySelection(); return true; }
+            if (e.Key == Key.X && mod == ModifierKeys.Control && !Virtual(path)) { CutSelection(); return true; }
+            if (e.Key == Key.V && mod == ModifierKeys.Control) { Paste(); return true; }
+            if (e.Key == Key.N && mod == (ModifierKeys.Control | ModifierKeys.Shift) && !Virtual(path)) { NewFolder(); return true; }
+            return false;
+        }
+
+        void DeleteForGood(List<string> items)
+        {
+            items = items.Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
+            if (items.Count == 0) return;
+            try
+            {
+                using (App.Busy())
+                {
+                    int err = Native.DeleteFilesPermanently(new WindowInteropHelper(host ?? this).Handle, items);
+                    if (err != 0 && err != 0x4C7 /* cancelled */) App.Log("Delete failed: 0x" + err.ToString("X"));
+                }
+                reloadSoon.Stop(); reloadSoon.Start();
+            }
+            catch (Exception ex) { Sheet.Tell(host ?? this, "Finder", ex.Message); }
+        }
+
+        // Cut: the files go on the clipboard marked as "move", so Paste moves them (as in Explorer and, with Option, the Mac).
+        void CutSelection()
+        {
+            var sel = Selected();
+            if (sel.Count == 0) return;
+            var sc = new StringCollection(); sc.AddRange(sel.ToArray());
+            var data = new DataObject();
+            data.SetFileDropList(sc);
+            data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(2)));
+            Clipboard.SetDataObject(data, true);
+        }
+
         void OnKey(object s, KeyEventArgs e)
         {
             var sel = files.SelectedItem as Entry;
@@ -1286,7 +1343,15 @@ namespace OpenDock
         void Paste()
         {
             if (Virtual(path) || !Clipboard.ContainsFileDropList()) return;
-            Transfer(Clipboard.GetFileDropList().Cast<string>().ToArray(), true);
+            bool move = false;
+            try
+            {
+                var ms = Clipboard.GetDataObject().GetData("Preferred DropEffect") as MemoryStream;
+                if (ms != null) { var bytes = new byte[4]; if (ms.Read(bytes, 0, 4) == 4) move = (BitConverter.ToInt32(bytes, 0) & 2) != 0; }
+            }
+            catch { }
+            Transfer(Clipboard.GetFileDropList().Cast<string>().ToArray(), !move);
+            if (move) { try { Clipboard.Clear(); } catch { } }
         }
 
         void Transfer(string[] sources, bool copy, string folder=null)

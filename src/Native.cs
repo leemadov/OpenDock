@@ -120,6 +120,15 @@ namespace OpenDock
             var op32 = new SHFILEOP32 { hwnd = owner, wFunc = 3, pFrom = from, fFlags = flags };
             return SHFileOperation32(ref op32);
         }
+        // Shift+Delete: gone for good, not into the Recycle Bin. Windows asks first (no NOCONFIRMATION).
+        public static int DeleteFilesPermanently(IntPtr owner, IEnumerable<string> paths)
+        {
+            string from = string.Concat(paths.Select(p => p + "\0")) + "\0";
+            const ushort flags = 0x4000 /* WANTNUKEWARNING */;
+            if (IntPtr.Size == 8) { var op = new SHFILEOP64 { hwnd = owner, wFunc = 3 /* FO_DELETE */, pFrom = from, fFlags = flags }; return SHFileOperation64(ref op); }
+            var op32 = new SHFILEOP32 { hwnd = owner, wFunc = 3, pFrom = from, fFlags = flags };
+            return SHFileOperation32(ref op32);
+        }
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SHEmptyRecycleBin(IntPtr h, string root, uint flags);
 
         [DllImport("shell32.dll")] public static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
