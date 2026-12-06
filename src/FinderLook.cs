@@ -19,7 +19,7 @@ namespace OpenDock
         const string TagPrefix = "::tag:";
         const string RecentsLocation = "::recents";
         const string PhotosLocation = "::photos";
-        const string TrashLocation = "::trash";
+        const string TrashLocation = TrashPath;
 
         static readonly HashSet<string> PhotoTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".heic", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".dng", ".cr2", ".nef", ".arw" };
 

@@ -186,6 +186,13 @@ namespace OpenDock
             App.ForegroundChanged += OnForeground;
             Wallpaper.Changed += Recolor;
             Recolor();
+            lookSoon.Tick += delegate { lookSoon.Stop(); Look(); };
+            Action lookLater = delegate { lookSoon.Stop(); lookSoon.Start(); };
+            App.ScreenChanged += lookLater;
+            var lookSlow = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            lookSlow.Tick += delegate { Look(); };
+            lookSlow.Start();
+            ContentRendered += delegate { Look(); };
             SetName("Finder");
 
             var minute = new DispatcherTimer();
@@ -197,7 +204,7 @@ namespace OpenDock
             slow.Start();
             UpdateStatus();
             ShowSpotlight();
-            Closed+=delegate { minute.Stop(); slow.Stop(); Settings.Changed-=OnSettings; App.ForegroundChanged-=OnForeground; Wallpaper.Changed-=Recolor; if(Bar!=null) Bar.Remove(); };
+            Closed+=delegate { minute.Stop(); slow.Stop(); lookSlow.Stop(); lookSoon.Stop(); App.ScreenChanged-=lookLater; Settings.Changed-=OnSettings; App.ForegroundChanged-=OnForeground; Wallpaper.Changed-=Recolor; if(Bar!=null) Bar.Remove(); };
         }
         void OnSettings() { Height=H; Place(); Island.Place(); ShowSpotlight(); }
 
@@ -224,9 +231,33 @@ namespace OpenDock
         }
 
         // White text over dark wallpapers, black over light ones.
+        // What is really behind the bar decides, not just the wallpaper: a white window under it turns the text black.
+        // (null until the screen has been looked at, and between "clearly dark" and "clearly bright": the last answer stands)
+        bool? backdropLight;
+        readonly DispatcherTimer lookSoon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+
+        void Look()
+        {
+            try
+            {
+                if (!IsVisible || Width < 10) return;
+                double d = App.Dpi;
+                int x = (int)Math.Round(Left * d), y = (int)Math.Round(Top * d), w = (int)Math.Round(Width * d), h = (int)Math.Round(Height * d);
+                if (w <= 0 || h <= 0) return;
+                var px = Icons.CaptureScaled(x, y, w, h, Math.Max(1, w / 8), Math.Max(1, h / 4));
+                if (px == null || Glass.BlackShare(px) > 0.6) return;   // a failed capture isn't a dark backdrop
+                double b = Liquid.Brightness(px);
+                bool? want = b > 0.62 ? true : b < 0.42 ? (bool?)false : null;
+                if (want == null || want == backdropLight) return;
+                backdropLight = want;
+                Recolor();
+            }
+            catch (Exception ex) { App.Log(ex); }
+        }
+
         void Recolor()
         {
-            bool light = Wallpaper.TopIsLight;
+            bool light = backdropLight ?? Wallpaper.TopIsLight;
             fg = light ? Theme.B("#E6000000") : Brushes.White;
             glow.Color = light ? Colors.White : Colors.Black;
             Foreground = fg;

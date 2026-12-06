@@ -846,7 +846,7 @@ namespace OpenDock
                 case "launchpad": App.ToggleLaunchpad(); break;
                 case "shelf": ShelfWindow.Open(); break;
                 case "stack": ToggleStack(it); break;
-                case "trash": Launcher.Shell("shell:RecycleBinFolder"); break;
+                case "trash": App.NewFinder(FinderWindow.TrashPath); break;
                 case "internal": if (it.Wins.Count > 0) FocusApp(it); break;
                 default:
                     if (it.Wins.Count == 0) Launch(it, null);
@@ -975,7 +975,7 @@ namespace OpenDock
                     cm.Items.Add(Item("Open in Finder", () => App.NewFinder(Launcher.Downloads)));
                     break;
                 case "trash":
-                    cm.Items.Add(Item("Open", () => Launcher.Shell("shell:RecycleBinFolder")));
+                    cm.Items.Add(Item("Open", () => App.NewFinder(FinderWindow.TrashPath)));
                     cm.Items.Add(new Separator());
                     cm.Items.Add(Item("Empty Trash", () => { Native.SHEmptyRecycleBin(IntPtr.Zero, null, 0); UpdateTrash(); }, trashFull));
                     break;

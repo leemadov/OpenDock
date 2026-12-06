@@ -511,6 +511,64 @@ namespace OpenDock
         const double D = 17, Gap = 9;   // bigger than a Mac's: they sit where Windows' wide buttons were
         public const double RowWidth = 3 * D + 2 * Gap + 14;   // the lights plus their right margin, in DIPs
         bool hover, active = true;
+        // The colours fade in when the pointer comes near (not only once it is on the buttons): the beads light up one after
+        // another left to right.
+        bool near; int lit;
+        DispatcherTimer popStep;
+        static readonly List<LightsWindow> Live = new List<LightsWindow>();
+        static DispatcherTimer prox; static Native.POINT lastCursor;
+        static readonly int[] Order = { 1, 2, 0 };   // left to right: yellow, green, red
+        static int Rank(int bead) { return Array.IndexOf(Order, bead); }
+
+        static void StartProximity()
+        {
+            if (prox != null) return;
+            prox = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+            prox.Tick += delegate
+            {
+                Native.POINT p; if (!Native.GetCursorPos(out p)) return;
+                if (p.X == lastCursor.X && p.Y == lastCursor.Y) return;
+                lastCursor = p;
+                foreach (var w in Live.ToArray()) w.Proximity(p);
+            };
+            prox.Start();
+        }
+
+        void Proximity(Native.POINT p)
+        {
+            bool n = false;
+            if (!Gone && !concealed && !suspended && hwnd != IntPtr.Zero && IsVisible)
+            {
+                Native.RECT r;
+                if (Native.GetWindowRect(hwnd, out r))
+                {
+                    double pad = 36 * k0();
+                    n = p.X >= r.Left - pad && p.X <= r.Right + pad && p.Y >= r.Top - pad && p.Y <= r.Bottom + pad;
+                    if (n)   // the pointer is over the window these lights belong to (or the lights), not another one on top
+                    {
+                        var under = Native.GetAncestor(Native.WindowFromPoint(p), 2);
+                        if (under != target && under != hwnd) n = false;
+                    }
+                }
+            }
+            if (n && !near)
+            {
+                near = true; lit = 0;
+                if (popStep == null)
+                {
+                    popStep = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
+                    popStep.Tick += delegate
+                    {
+                        if (lit >= 3 || !near) { popStep.Stop(); return; }
+                        int bead = Order[lit]; lit++;
+                        Paint();
+                        if (lit >= 3) popStep.Stop();
+                    };
+                }
+                popStep.Stop(); popStep.Start();
+            }
+            else if (!n && near) { near = false; lit = 0; if (popStep != null) popStep.Stop(); Paint(); }
+        }
         DateTime sampled = DateTime.MinValue;
         // touch: how much the lights grow under a finger, and the timers for holding / resting on green
         const double Grow = 1.75;
@@ -592,7 +650,7 @@ namespace OpenDock
             if (on) CompositionTarget.Rendering += OnFrame; else { CompositionTarget.Rendering -= OnFrame; Follow(); }
         }
         void OnFrame(object s, EventArgs e) { if (Gone || !Native.IsWindow(target)) Tracking(false); else Follow(); }
-        protected override void OnClosed(EventArgs e) { Gone = true; Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= onSystem; Microsoft.Win32.SystemEvents.PowerModeChanged -= onPower; Microsoft.Win32.SystemEvents.SessionSwitch -= onSession; resample.Stop(); watch.Stop(); base.OnClosed(e); }
+        protected override void OnClosed(EventArgs e) { Gone = true; Live.Remove(this); if (popStep != null) popStep.Stop(); Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= onSystem; Microsoft.Win32.SystemEvents.PowerModeChanged -= onPower; Microsoft.Win32.SystemEvents.SessionSwitch -= onSession; resample.Stop(); watch.Stop(); base.OnClosed(e); }
 
         public LightsWindow(IntPtr target, Rect area, bool zoomed)
         {
@@ -651,6 +709,7 @@ namespace OpenDock
                 if (lastBar != null && (DateTime.UtcNow - refreshed).TotalSeconds > 6)   // a fresh brush now and then: a layered window that went black after a graphics reset paints itself again
                 { refreshed = DateTime.UtcNow; var b = new ImageBrush(lastBar) { Stretch = Stretch.Fill }; b.Freeze(); patch.Background = b; } };
             watch.Start();
+            Live.Add(this); StartProximity();
             // after a display change, sleep or unlock the picture is taken again (and the layered window painted anew)
             Action again = () => Dispatcher.BeginInvoke(new Action(() => { if (!Gone) { lastHash = 0; sampled = DateTime.MinValue; refreshed = DateTime.MinValue; } }));
             onSystem = (s, e) => again(); onPower = (s, e) => again(); onSession = (s, e) => again();
@@ -1004,9 +1063,15 @@ namespace OpenDock
         {
             for (int i = 0; i < 3; i++)
             {
-                Color c = active || hover ? On[i] : grayOff;   // a bead: lighter at the top, a touch deeper at the bottom
-                dots[i].Fill = new LinearGradientBrush(new GradientStopCollection {
-                    new GradientStop(Mix(c, Colors.White, 0.22), 0), new GradientStop(c, 0.5), new GradientStop(Mix(c, Colors.Black, 0.18), 1) }, 90);
+                Color c = active || hover || Rank(i) < lit ? On[i] : grayOff;   // a bead: lighter at the top, a touch deeper at the bottom
+                Color top = Mix(c, Colors.White, 0.22), bottom = Mix(c, Colors.Black, 0.18);
+                var fill = dots[i].Fill as LinearGradientBrush;
+                if (fill == null || fill.GradientStops.Count != 3 || shownOnce == false)
+                    dots[i].Fill = new LinearGradientBrush(new GradientStopCollection { new GradientStop(top, 0), new GradientStop(c, 0.5), new GradientStop(bottom, 1) }, 90);
+                else
+                {   // the colour fades in (and back to grey) instead of switching
+                    FinderWindow.FadeTo(fill.GradientStops[0], top, true); FinderWindow.FadeTo(fill.GradientStops[1], c, true); FinderWindow.FadeTo(fill.GradientStops[2], bottom, true);
+                }
                 marks[i].Opacity = hover || grown ? 1 : 0;
             }
             marks[2].Text = Native.IsWindow(target) && Native.IsZoomed(target) ? "–" : "+";

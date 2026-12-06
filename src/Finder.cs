@@ -275,6 +275,7 @@ namespace OpenDock
             row.TouchLeave += delegate { lightsShrink.Stop(); lightsShrink.Start(); };
             lightsShrink.Tick += delegate { lightsShrink.Stop(); GrowLights(row, false); };
             Paint(true);
+            lightsRow = row; StartLightsProximity();
             return row;
         }
 
@@ -341,16 +342,81 @@ namespace OpenDock
         protected virtual void MinimizeFromChrome() { AnimatedMinimize(); }
         protected virtual void ZoomFromChrome() { AnimatedZoom(); }
 
+        // The colours fade in when the pointer comes near: the beads light up one after another.
+        bool lightsActive = true, lightsNear; int lightsLit; Native.POINT lightsCur;
+        FrameworkElement lightsRow; DispatcherTimer lightsProx, lightsStep;
+
+        void StartLightsProximity()
+        {
+            if (lightsProx != null) return;
+            lightsProx = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+            lightsProx.Tick += delegate { LightsProximity(); };
+            lightsStep = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
+            lightsStep.Tick += delegate
+            {
+                if (lightsLit >= lights.Count || !lightsNear) { lightsStep.Stop(); return; }
+                lightsLit++; Paint(lightsActive);
+                if (lightsLit >= lights.Count) lightsStep.Stop();
+            };
+            lightsProx.Start();
+            Closed += delegate { lightsProx.Stop(); lightsStep.Stop(); };
+        }
+
+        void LightsProximity()
+        {
+            if (lightsRow == null || !IsVisible || WindowState == WindowState.Minimized || !lightsRow.IsVisible) { if (lightsNear) LightsLeave(); return; }
+            Native.POINT p; if (!Native.GetCursorPos(out p)) return;
+            if (p.X == lightsCur.X && p.Y == lightsCur.Y) return;
+            lightsCur = p;
+            var tl = lightsRow.PointToScreen(new Point(0, 0));
+            double k = VisualTreeHelper.GetDpi(lightsRow).DpiScaleX, pad = 34 * k;
+            bool near = p.X >= tl.X - pad && p.X <= tl.X + lightsRow.ActualWidth * k + pad && p.Y >= tl.Y - pad && p.Y <= tl.Y + lightsRow.ActualHeight * k + pad;
+            if (near)   // not through another window sitting over this one
+            {
+                var mine = new WindowInteropHelper(Window.GetWindow(lightsRow) ?? this).Handle;
+                if (Native.GetAncestor(Native.WindowFromPoint(p), 2) != mine) near = false;
+            }
+            if (near && !lightsNear) { lightsNear = true; lightsLit = 0; lightsStep.Stop(); lightsStep.Start(); }
+            else if (!near && lightsNear) LightsLeave();
+        }
+
+        void LightsLeave() { lightsNear = false; lightsLit = 0; if (lightsStep != null) lightsStep.Stop(); Paint(lightsActive); }
+
+        // Colours change smoothly: a bead's gradient and rim fade from grey to its colour (and back), not switch.
+        internal static void FadeTo(GradientStop stop, Color to, bool animate)
+        {
+            if (animate) stop.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(to, TimeSpan.FromMilliseconds(320)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            else { stop.BeginAnimation(GradientStop.ColorProperty, null); stop.Color = to; }
+        }
+
+        internal static void FadeTo(SolidColorBrush brush, Color to, bool animate)
+        {
+            if (animate) brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(to, TimeSpan.FromMilliseconds(320)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            else { brush.BeginAnimation(SolidColorBrush.ColorProperty, null); brush.Color = to; }
+        }
+
         void Paint(bool active)
         {
+            lightsActive = active;
             for (int i = 0; i < lights.Count; i++)
             {
                 // Glass bead: brighter at the top where the light comes through, deeper at the bottom.
-                var c = (Color)ColorConverter.ConvertFromString(active ? On[i] : Theme.Dark ? "#4A4A4D" : "#D5D5D7");
+                bool colored = active || i < lightsLit;
+                var c = (Color)ColorConverter.ConvertFromString(colored ? On[i] : Theme.Dark ? "#4A4A4D" : "#D5D5D7");
                 var top = Color.FromRgb((byte)(c.R + (255 - c.R) * 0.28), (byte)(c.G + (255 - c.G) * 0.28), (byte)(c.B + (255 - c.B) * 0.28));
                 var bottom = Color.FromRgb((byte)(c.R * 0.86), (byte)(c.G * 0.86), (byte)(c.B * 0.86));
-                lights[i].Fill = new LinearGradientBrush(new GradientStopCollection { new GradientStop(top, 0), new GradientStop(c, 0.55), new GradientStop(bottom, 1) }, new Point(0, 0), new Point(0, 1));
-                lights[i].Stroke = Theme.B(active ? Rim[i] : Theme.Dark ? "#5A5A5D" : "#C5C5C7");
+                var rim = (Color)ColorConverter.ConvertFromString(colored ? Rim[i] : Theme.Dark ? "#5A5A5D" : "#C5C5C7");
+                var fill = lights[i].Fill as LinearGradientBrush;
+                if (fill == null || fill.GradientStops.Count != 3)
+                {
+                    lights[i].Fill = new LinearGradientBrush(new GradientStopCollection { new GradientStop(top, 0), new GradientStop(c, 0.55), new GradientStop(bottom, 1) }, new Point(0, 0), new Point(0, 1));
+                    lights[i].Stroke = new SolidColorBrush(rim);
+                    continue;
+                }
+                bool animate = IsLoaded;
+                FadeTo(fill.GradientStops[0], top, animate); FadeTo(fill.GradientStops[1], c, animate); FadeTo(fill.GradientStops[2], bottom, animate);
+                var stroke = lights[i].Stroke as SolidColorBrush;
+                if (stroke == null || stroke.IsFrozen) lights[i].Stroke = new SolidColorBrush(rim); else FadeTo(stroke, rim, animate);
             }
         }
 
@@ -367,6 +433,7 @@ namespace OpenDock
     partial class FinderWindow : MacWindow
     {
         const string AppsLocation = "::apps";
+        public const string TrashPath = "::trash";   // the Trash, as a Finder location (see TrashLocation)
         readonly ListBox side = new ListBox();
         readonly ListView files = new ListView();
         readonly Button viewButton, listButton;
@@ -603,7 +670,7 @@ namespace OpenDock
             foldersChanged=delegate { if(paneClosed) return; side.ItemsSource = Sidebar(); Load(); }; FolderLook.Changed += foldersChanged; Theme.Changed += foldersChanged;
 
             selectAfterLoad = select;
-            Go(start==AppsLocation||Directory.Exists(start)?start:Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), false);
+            Go(start==AppsLocation||start==TrashLocation||Directory.Exists(start)?start:Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), false);
             if(host==null) InitWorkspace();
         }
 
