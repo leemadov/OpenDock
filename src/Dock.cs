@@ -111,6 +111,7 @@ namespace OpenDock
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly GhostWindow ghost = new GhostWindow();
         const double Gap = 6;   // space between dock and screen edge
+        const double WindowGap = 7;   // extra room kept between the Dock and a maximized window above it (the space the Dock reserves)
         double slot, magSlot, bgH, H, W, last, dt, mag, hide, labelA, hoverLeftAt, bgL, bgR, bgTop;
         bool looping, hovering, menuOpen, dropActive, dragOut, trashFull, tiles;
         DockItem press, drag, labelItem, dropHot, trash;
@@ -259,7 +260,7 @@ namespace OpenDock
                 reserved = monitor;
                 Position();
             }
-            else Bar.Reserve((int)Math.Round((bgH + Gap + 4) * App.Dpi)); // calls Position via Placed
+            else Bar.Reserve((int)Math.Round((bgH + Gap + 4 + WindowGap) * App.Dpi)); // calls Position via Placed
         }
 
         void Position()
@@ -414,7 +415,10 @@ namespace OpenDock
                 Liquid.Strength(Math.Min(pane.Width, pane.Height), out lh, out la);   // (the thickness: a side Dock is tall, not thin)
                 // the Dock reads as a thick slab of glass: its rounded sides lit (see Liquid.Bevel)
                 lh *= 0.6; la *= 0.6;   // the bent band under the top edge: thinner (so the reflection sits higher), and pulled less in step, so the bend keeps its slope and doesn't ripple
-                lensImg.Source = Liquid.Smear(Liquid.Lens(capPx, capW, capH, r, radius * sy, lh * sy, la * Liquid.Pull * sy, false, 0, 1.5, 0.7, 0.55, Liquid.Falloff), radius * sy, lh * sy, Liquid.RimSmear * sy);
+                BitmapSource lensed;
+                Liquid.Dock = true;   // the Dock's own glass (Liquid.RenderAtlasDock)
+                try { lensed = Liquid.Lens(capPx, capW, capH, r, radius * sy, lh * sy, la * Liquid.Pull * sy, false, 0, 1.5, 0.7, 0.55, Liquid.Falloff); } finally { Liquid.Dock = false; }
+                lensImg.Source = Liquid.Final || (Liquid.Atlas && !Liquid.DockV7) ? lensed : Liquid.Smear(lensed, radius * sy, lh * sy, Liquid.RimSmear * sy);
                 lensAt = pane; lensDirty = false;
             }
             Canvas.SetLeft(lensImg, pane.X); Canvas.SetTop(lensImg, pane.Y);

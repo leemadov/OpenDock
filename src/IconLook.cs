@@ -304,7 +304,7 @@ namespace OpenDock
             var layers = new Grid { Width = T, Height = T, Clip = shape };
             layers.Children.Add(new Path { Data = shape, Fill = baseFill });
             // the sheen: light pooling in the top half of the glass
-            layers.Children.Add(new Path { Data = shape, Fill = new LinearGradientBrush(new GradientStopCollection {
+            if (Liquid.Reflections) layers.Children.Add(new Path { Data = shape, Fill = new LinearGradientBrush(new GradientStopCollection {
                 new GradientStop(Color.FromArgb((byte)(style >= 2 ? (dark ? 32 : 56) : (dark ? 30 : 60)), 255, 255, 255), 0), new GradientStop(Color.FromArgb(0, 255, 255, 255), 0.55) }, new Point(0, 0), new Point(0, 1)) });
             // the symbol, raised a little off the glass
             var sym = new Image { Source = glyphImg, Width = T, Height = T, Stretch = Stretch.Fill };
@@ -316,7 +316,7 @@ namespace OpenDock
                 new GradientStop(Color.FromArgb((byte)(dark ? 40 : 70), 255, 255, 255), 0), new GradientStop(Color.FromArgb(0, 255, 255, 255), 0.4),
                 new GradientStop(Color.FromArgb(0, 0, 0, 0), 0.7), new GradientStop(Color.FromArgb((byte)(dark ? 60 : 26), 0, 0, 0), 1) }, new Point(0, 0), new Point(0, 1)) });
             // the specular rim: bright where the light catches the top-left and bottom-right edges
-            layers.Children.Add(new Path { Data = shape, StrokeThickness = 2.4 * k, Stroke = new LinearGradientBrush(new GradientStopCollection {
+            if (Liquid.Reflections) layers.Children.Add(new Path { Data = shape, StrokeThickness = 2.4 * k, Stroke = new LinearGradientBrush(new GradientStopCollection {
                 new GradientStop(Color.FromArgb((byte)(dark ? 200 : 245), 255, 255, 255), 0), new GradientStop(Color.FromArgb((byte)(dark ? 30 : 60), 255, 255, 255), 0.3),
                 new GradientStop(Color.FromArgb((byte)(dark ? 10 : 20), 255, 255, 255), 0.62), new GradientStop(Color.FromArgb((byte)(dark ? 110 : 170), 255, 255, 255), 1) }, new Point(0.1, 0), new Point(0.9, 1)) });
             var host = new Grid { Width = T, Height = T };

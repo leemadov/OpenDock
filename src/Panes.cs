@@ -844,6 +844,7 @@ namespace OpenDock
         // A diagonal glare across a screen, as on glass.
         static Border Glare(double w, double h, double r)
         {
+            if (!Liquid.Reflections) return new Border { Width = w, Height = h, IsHitTestVisible = false };   // no glare (reflection)
             return new Border { Width = w, Height = h, CornerRadius = new CornerRadius(r), IsHitTestVisible = false,
                 Background = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(0x4A, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0x10, 255, 255, 255), 0.42), new GradientStop(Color.FromArgb(0, 255, 255, 255), 0.43) }, new Point(0, 0), new Point(1, 1)) };
         }

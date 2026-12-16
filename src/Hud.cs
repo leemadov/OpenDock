@@ -274,6 +274,7 @@ namespace OpenDock
                 new GradientStop(Color.FromArgb(0x40, 255, 255, 255), 0.75), new GradientStop(Color.FromArgb(0xCC, 255, 255, 255), 1) }, new Point(0, 0), new Point(1, 1));
             sheen.Background = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(bright ? (byte)0x80 : (byte)0x2E, 255, 255, 255), 0),
                 new GradientStop(Color.FromArgb(bright ? (byte)0x1A : (byte)0x0A, 255, 255, 255), 0.4), new GradientStop(Color.FromArgb(0, 255, 255, 255), 1) }, new Point(0, 0), new Point(0, 1));
+            if (!Liquid.Reflections) sheen.Background = null;   // no reflections
             Fill();
         }
 

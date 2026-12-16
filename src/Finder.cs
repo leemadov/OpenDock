@@ -210,9 +210,9 @@ namespace OpenDock
                 var e = new Ellipse { Width = 13, Height = 13, StrokeThickness = 0.7 };
                 // the classic Mac button: a flat colour with a thin darker rim and just a breath of light at the top (no glossy shine)
                 var shine = new Ellipse { Width = 9, Height = 5, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0.8, 0, 0), IsHitTestVisible = false,
-                    Fill = new LinearGradientBrush(Color.FromArgb(105, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90) };
+                    Fill = new LinearGradientBrush(Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90) };   // (no shine: a reflection)
                 var edge = new Ellipse { Width = 13, Height = 13, StrokeThickness = 0.5, IsHitTestVisible = false,
-                    Stroke = new LinearGradientBrush(Color.FromArgb(0x00, 255, 255, 255), Color.FromArgb(0x70, 255, 255, 255), 90) };   // light caught along the bottom edge
+                    Stroke = new LinearGradientBrush(Color.FromArgb(0x00, 255, 255, 255), Color.FromArgb(0x00, 255, 255, 255), 90) };
                 var t = new TextBlock { Text = glyphs[i], FontSize = 10, FontWeight = FontWeights.Normal, Foreground = new SolidColorBrush(Color.FromArgb(135, 60, 20, 0)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 0, 0), Opacity = 0, IsHitTestVisible = false };
                 var squash = new ScaleTransform(1, 1); var move = new TranslateTransform();
                 var g = new Grid { Width = 13, Height = 13, Margin = new Thickness(0, 0, 8, 0), Background = Brushes.Transparent, RenderTransformOrigin = new Point(0.5, 0.5) };
@@ -1754,7 +1754,7 @@ namespace OpenDock
                 for (int i = 0; i < c.Length; i++) rim.GradientStops.Add(new GradientStop(Hex(c[i]), stops[i]));
                 rim.Freeze();
                 box.BorderBrush = rim;
-                sheen.Background = new LinearGradientBrush(Hex(Theme.Dark ? "#2EFFFFFF" : "#80FFFFFF"), Hex("#00FFFFFF"), 90);
+                sheen.Background = Liquid.Reflections ? new LinearGradientBrush(Hex(Theme.Dark ? "#2EFFFFFF" : "#80FFFFFF"), Hex("#00FFFFFF"), 90) : null;
                 draw();
             };
             Action later = () => Dispatcher.BeginInvoke(draw, DispatcherPriority.Loaded);

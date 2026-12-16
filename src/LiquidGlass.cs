@@ -43,7 +43,9 @@ namespace OpenDock
         {
             int w = Math.Max(1, (int)Math.Round(r.Width)), h = Math.Max(1, (int)Math.Round(r.Height));
             var dst = new byte[checked(w * h * 4)];
-            if (Atlas) return RenderAtlas(src, sw, sh, r, radius);
+            if (Final) return RenderFinal(src, sw, sh, r, radius);
+            if (Dock && DockV7) return RenderLuma(src, sw, sh, r, radius, bevel, glint);   // the Dock uses Luma 7's glass
+            if (Atlas) return Dock ? RenderAtlasDock(src, sw, sh, r, radius) : RenderAtlas(src, sw, sh, r, radius);
             if (Luma) return RenderLuma(src, sw, sh, r, radius, bevel, glint);
             if (useNative &&NativeLiquid.Lens(src, dst, sw, sh, w, h, r, radius, height, amount, dispersion, depth, saturation, bevel, glint, falloff))
                 return GlassBitmap(dst, w, h);
@@ -133,10 +135,89 @@ namespace OpenDock
         // the lip), then eases to nearly 1:1 in the middle. Then a touch of saturation and warm tint, a faint reflection of
         // the scene just outside the edge, and a rim light whose flash follows the edge's direction towards the light.
         // Units: the study's reference pixel = 2 device pixels.
+        // Atlas Glass (Atlas-Glass-Windows-x64, Atlas.frag -- "the one common material"), on the CPU. A smoothed rounded-box
+        // normal; the backdrop is sampled along it from a band that eases in from the rim (direct), or from a narrow arc
+        // (shallow) as the corner gets rounder, with a second sample returning the frosted scene through the bevel; sharp near the
+        // rim, frosted inside; the tone rolled off so highlights stay soft and local hue survives. Its dark seam, crest, glints and
+        // the shoulder light are the reflections: off unless Reflections is on. Distances are in points (`k` pixels each).
+        public static bool Final = true;
+
+        static double Ease(double x) { x = Math.Max(0, Math.Min(1, x)); return x * x * x * (10 + x * (-15 + 6 * x)); }
+
+        static BitmapSource RenderFinal(byte[] src, int sw, int sh, Rect rc, double radiusPx)
+        {
+            int w = Math.Max(1, (int)Math.Round(rc.Width)), h = Math.Max(1, (int)Math.Round(rc.Height));
+            var dst = new byte[checked(w * h * 4)];
+            double k = Math.Max(0.25, App.Dpi);
+            double hxp = rc.Width / 2, hyp = rc.Height / 2, cx = rc.X + hxp, cy = rc.Y + hyp;
+            double hx = hxp / k, hy = hyp / k, r = Math.Max(1, Math.Min(radiusPx / k, Math.Min(hx, hy)));
+            double s = Math.Min(r * 0.115, 5.5), band = Math.Min(0.87 * r, 48);
+            double geom = Math.Max(0, Math.Min(1, r / Math.Min(hx, hy))), bend = Smooth(0.47, 1, geom);
+            double directK = 0.46 + (0.485 - 0.46) * Smooth(35, 60, r);
+            int x0, y0, bw, bh;
+            byte[] bl = BlurCrop(src, sw, sh, rc, (int)Math.Ceiling(70 * k), Math.Max(1, (int)Math.Round(7.5 * k)), out x0, out y0, out bw, out bh);   // the frost: sigma ~7.5 points
+            System.Threading.Tasks.Parallel.For(0, h, j =>
+            {
+                var sharp = new double[3]; var soft = new double[3]; var env = new double[3]; var rf = new double[3]; var raw = new double[3];
+                for (int i = 0; i < w; i++)
+                {
+                    double px = rc.X + i + 0.5, py = rc.Y + j + 0.5, pX = (px - cx) / k, pY = (py - cy) / k;
+                    double apx = Math.Sqrt(pX * pX + 0.035), apy = Math.Sqrt(pY * pY + 0.035);
+                    double qx = apx - hx + r, qy = apy - hy + r;
+                    double ex = Math.Sqrt(qx * qx + s * s), ey = Math.Sqrt(qy * qy + s * s);
+                    double ax = (qx + ex) * 0.5, ay = (qy + ey) * 0.5, len = Math.Sqrt(ax * ax + ay * ay);
+                    double gx = (ax / Math.Max(0.0001, len)) * (ax / ex) * (pX / apx), gy = (ay / Math.Max(0.0001, len)) * (ay / ey) * (pY / apy);
+                    double gl = Math.Max(0.00001, Math.Sqrt(gx * gx + gy * gy)), nx = gx / gl, ny = gy / gl;
+                    double sd = len - r - 0.25 * s * s / r, d = Math.Max(0, -sd);
+                    double cap = 1 - Ease(d / band), u = d / r;
+                    double direct = band * directK * cap, shallow = r * 0.202 * Math.Exp(-(u / 0.26) * (u / 0.26));
+                    double depth = direct + (shallow - direct) * bend;
+                    double rx = px - nx * depth * k, ry = py - ny * depth * k;
+                    Sample3(src, sw, sh, rx, ry, sharp);
+                    SampleCrop(bl, bw, bh, rx - x0, ry - y0, soft);
+                    double enk = Math.Min(11, r * 0.39) * k;
+                    SampleCrop(bl, bw, bh, px - x0 + nx * enk, py - y0 + ny * enk, env);
+                    double body = Ease(d / (band * 0.74)), mixK = 0.32 + (0.89 - 0.32) * body;
+                    for (int c = 0; c < 3; c++) raw[c] = (sharp[c] + (soft[c] - sharp[c]) * mixK) / 255;
+                    double weight = Smooth(0.044, 0.094, u) * (1 - Smooth(0.184, 0.303, u)) * bend;
+                    if (weight > 0.0001)
+                    {
+                        double focus = 1.285 - 3.19 * u;
+                        SampleCrop(bl, bw, bh, px - x0 - nx * (focus * r - d) * k, py - y0 - ny * (focus * r - d) * k, rf);   // the return through the bevel
+                        for (int c = 0; c < 3; c++) raw[c] += (rf[c] / 255 - raw[c]) * weight * 0.92;
+                    }
+                    double y = 0.0722 * raw[0] + 0.7152 * raw[1] + 0.2126 * raw[2];
+                    double mx = Math.Max(raw[0], Math.Max(raw[1], raw[2])), mn = Math.Min(raw[0], Math.Min(raw[1], raw[2])), sat = mx - mn;
+                    double tone = 0.134 + y * 0.80 - 0.086 * Smooth(0.14, 0.37, sat);
+                    tone = tone + ((0.041 + y * 0.84) - tone) * bend;
+                    double hue = 1.046 + 0.092 * bend;
+                    double[] c3 = { tone + (raw[0] - y) * hue - bend * 0.002, tone + (raw[1] - y) * hue - bend * 0.007, tone + (raw[2] - y) * hue - bend * 0.010 };
+                    if (Reflections)
+                    {
+                        double key = Math.Max(0, Math.Min(1, nx * -0.24 + ny * -0.971)), bounce = Math.Max(0, Math.Min(1, nx * 0.24 + ny * 0.971)), side = 1 - Math.Abs(ny);
+                        double lit = 0.02 + 0.8 * Math.Pow(key, 5) + 0.82 * Math.Pow(bounce, 5);
+                        double envY = (0.0722 * env[0] + 0.7152 * env[1] + 0.2126 * env[2]) / 255, dark = Smooth(0.22, 0.72, envY);
+                        double dd = (d - 0.34) / Math.Max(0.75, 0.35 / k), seam = Math.Exp(-dd * dd);
+                        for (int c = 0; c < 3; c++) c3[c] += (raw[c] * (0.58 + (0.18 - 0.58) * dark) - c3[c]) * (seam * (0.31 + 0.46 * side) * (1 - 0.28 * bend));
+                        double cd = (d - (1.16 + (0.64 - 1.16) * bend)) / Math.Max(0.84 + 0.46 * bend, 0.5 / k), crest = Math.Exp(-cd * cd);
+                        double gm = Math.Min(0.94, crest * lit * (1 - 0.24 * dark) * (1 + 0.45 * bend)), gk = 0.24 - 0.115 * bend;
+                        for (int c = 0; c < 3; c++) { double gl2 = (c == 2 ? 0.985 : 1.0) * (1 - gk) + env[c] / 255 * gk; c3[c] += (gl2 - c3[c]) * gm; }
+                        double sdd = (d - 4.1) / 3.3, shoulder = Math.Exp(-sdd * sdd);
+                        for (int c = 0; c < 3; c++) c3[c] += 0.16 * shoulder * (env[c] - soft[c]) / 255 + shoulder * (0.032 * key + 0.008 * bounce);
+                    }
+                    int oo = (j * w + i) * 4;
+                    dst[oo] = Clamp(c3[0] * 255); dst[oo + 1] = Clamp(c3[1] * 255); dst[oo + 2] = Clamp(c3[2] * 255); dst[oo + 3] = 255;
+                }
+            });
+            return GlassBitmap(dst, w, h);
+        }
+
         // Atlas Glass V11C (the Atlas study's render_v11C.py, "Control Center material"), on the CPU: an inward lens whose
         // shift eases out over a bevel of 0.37 of the shorter half-side (7..23 px), the middle partly frosted, a faint chroma-only
         // reflection of the scene just outside, a thin seam and crest with two light lobes (top-left key, bottom bounce).
         public static bool Atlas = true;
+        // Reflections (the scene mirrored just outside the edge, the crest and glints of light, sheens): off, as asked.
+        public static bool Reflections = false;
 
         static byte[] blurSrc; static int blurX, blurY, blurW, blurH; static byte[] blurPx;   // the last blurred crop, for the next lens of the same picture
 
@@ -153,22 +234,8 @@ namespace OpenDock
             bool broad = hx > 210 || hy > 85;
             double mixBlur = broad ? 0.69 : 0.78, shiftK = broad ? 0.97 : 2.5, lobeK = broad ? 0.48 : 0.19;
             // the backdrop blurred (sigma ~5), only where this glass and its reflection reach
-            const int pad = 30;
-            int x0 = Math.Max(0, (int)Math.Floor(r.X) - pad), y0 = Math.Max(0, (int)Math.Floor(r.Y) - pad);
-            int x1 = Math.Min(sw, (int)Math.Ceiling(r.Right) + pad), y1 = Math.Min(sh, (int)Math.Ceiling(r.Bottom) + pad);
-            int bw = Math.Max(1, x1 - x0), bh = Math.Max(1, y1 - y0);
-            byte[] bl;
-            lock (typeof(Liquid))
-            {
-                if (blurSrc == src && blurX == x0 && blurY == y0 && blurW == bw && blurH == bh) bl = blurPx;
-                else
-                {
-                    bl = new byte[bw * bh * 4];
-                    for (int j = 0; j < bh; j++) Buffer.BlockCopy(src, ((y0 + j) * sw + x0) * 4, bl, j * bw * 4, bw * 4);
-                    Icons.BoxBlur(bl, bw, bh, 5, 3);
-                    blurSrc = src; blurX = x0; blurY = y0; blurW = bw; blurH = bh; blurPx = bl;
-                }
-            }
+            int x0, y0, bw, bh;
+            byte[] bl = BlurCrop(src, sw, sh, r, 30, 5, out x0, out y0, out bw, out bh);
             System.Threading.Tasks.Parallel.For(0, h, j =>
             {
                 var o = new double[3]; var b = new double[3]; var t = new double[3]; var e = new double[3]; var c = new double[3];
@@ -188,7 +255,7 @@ namespace OpenDock
                     for (int k = 0; k < 3; k++) { o[k] /= 255; b[k] /= 255; t[k] /= 255; double m = o[k] + (b[k] - o[k]) * mixBlur; c[k] = m + (t[k] - m) * wt; }
                     // the scene just outside: colour contrast only, as a faint reflection
                     double refl0 = 0, refl1 = 0, refl2 = 0;
-                    if (dep < 16)
+                    if (Reflections && dep < 16)
                     {
                         SampleCrop(bl, bw, bh, px - x0 + nx * 22, py - y0 + ny * 22, e);
                         double d0 = e[0] / 255 - b[0], d1 = e[1] / 255 - b[1], d2 = e[2] / 255 - b[2];
@@ -201,15 +268,96 @@ namespace OpenDock
                     for (int k = 0; k < 3; k++) c[k] = (lum + 1.06 * (c[k] - lum)) * dk;
                     if (dep < 16)
                     {
-                        double k2 = G(dep, 3.1, 2.3) * lobeK; c[0] += refl0 * k2; c[1] += refl1 * k2; c[2] += refl2 * k2;
+                        double k2 = G(dep, 3.1, 2.3) * lobeK * (Reflections ? 1 : 0); c[0] += refl0 * k2; c[1] += refl1 * k2; c[2] += refl2 * k2;
                         double key = Math.Max(0, -0.52 * nx - 0.85 * ny), bounce = Math.Max(0, 0.25 * nx + 0.96 * ny);
-                        double seam = G(dep, 0.55, 0.76), dim = 1 - seam * (0.10 + 0.26 * (1 - key) * (1 - bounce));
+                        double seam = Reflections ? G(dep, 0.55, 0.76) : 0, dim = 1 - seam * (0.10 + 0.26 * (1 - key) * (1 - bounce));
                         double crest = G(dep, 1.4, 0.70), key2 = key * key, key5 = key2 * key2 * key, bo2 = bounce * bounce, bo6 = bo2 * bo2 * bo2;
-                        double glint = 0.015 + 0.71 * key5 + 0.62 * bo6, cm = Math.Min(1, crest * glint);
+                        double glint = 0.015 + 0.71 * key5 + 0.62 * bo6, cm = Reflections ? Math.Min(1, crest * glint) : 0;
                         for (int k = 0; k < 3; k++) c[k] *= dim;
                         c[0] += (254.0 / 255 - c[0]) * cm; c[1] += (239.0 / 255 - c[1]) * cm; c[2] += (217.0 / 255 - c[2]) * cm;   // (b, g, r of 217,239,254)
-                        double add = G(dep, 5, 2.5) * (0.042 * key2 * key + 0.018 * bounce * bo2);
+                        double add = Reflections ? G(dep, 5, 2.5) * (0.042 * key2 * key + 0.018 * bounce * bo2) : 0;
                         c[0] += add; c[1] += add; c[2] += add;
+                    }
+                    int oo = (j * w + i) * 4;
+                    dst[oo] = Clamp(c[0] * 255); dst[oo + 1] = Clamp(c[1] * 255); dst[oo + 2] = Clamp(c[2] * 255); dst[oo + 3] = 255;
+                }
+            });
+            return GlassBitmap(dst, w, h);
+        }
+
+        static int blurR;
+        // The part of a picture under a glass (and `pad` around it), box-blurred (3 passes of `rad`: sigma ~ rad); the last one is kept.
+        static byte[] BlurCrop(byte[] src, int sw, int sh, Rect r, int pad, int rad, out int x0, out int y0, out int bw, out int bh)
+        {
+            x0 = Math.Max(0, (int)Math.Floor(r.X) - pad); y0 = Math.Max(0, (int)Math.Floor(r.Y) - pad);
+            int x1 = Math.Min(sw, (int)Math.Ceiling(r.Right) + pad), y1 = Math.Min(sh, (int)Math.Ceiling(r.Bottom) + pad);
+            bw = Math.Max(1, x1 - x0); bh = Math.Max(1, y1 - y0);
+            lock (typeof(Liquid))
+            {
+                if (blurSrc == src && blurX == x0 && blurY == y0 && blurW == bw && blurH == bh && blurR == rad) return blurPx;
+                var bl = new byte[bw * bh * 4];
+                for (int j = 0; j < bh; j++) Buffer.BlockCopy(src, ((y0 + j) * sw + x0) * 4, bl, j * bw * 4, bw * 4);
+                Icons.BoxBlur(bl, bw, bh, rad, 3);
+                blurSrc = src; blurX = x0; blurY = y0; blurW = bw; blurH = bh; blurR = rad; blurPx = bl;
+                return bl;
+            }
+        }
+
+        // Atlas Dock glass (the Atlas Dock study's render_matched.py, calibrated against a macOS 27 Dock), the Dock pane only. Sizes
+        // there are for a 60 px tall Dock; `S` scales them to this one. A shallow bevel with a caustic that pulls harder along the
+        // lower and left edges, a lightly frosted middle, a little more colour at the caustic. (Its crest / seam / glints are the
+        // reflections: left out unless Reflections is on.)
+        public static bool Dock;
+        public static bool DockV7 = true;   // the Dock pane uses the Luma 7 glass (false: the Atlas Dock glass)
+        static BitmapSource RenderAtlasDock(byte[] src, int sw, int sh, Rect r, double radius)
+        {
+            int w = Math.Max(1, (int)Math.Round(r.Width)), h = Math.Max(1, (int)Math.Round(r.Height));
+            var dst = new byte[checked(w * h * 4)];
+            double hx = r.Width / 2, hy = r.Height / 2, cx = r.X + hx, cy = r.Y + hy, minHalf = Math.Min(hx, hy);
+            radius = Math.Max(0, Math.Min(radius, minHalf));
+            double S = Math.Max(0.5, minHalf / 30), bevel = 8 * S;
+            int x0, y0, bw, bh;
+            byte[] bl = BlurCrop(src, sw, sh, r, (int)Math.Ceiling(14 * S) + 4, Math.Max(1, (int)Math.Round(1.8 * S)), out x0, out y0, out bw, out bh);
+            System.Threading.Tasks.Parallel.For(0, h, j =>
+            {
+                var near = new double[3]; var b = new double[3]; var sharp = new double[3]; var diff = new double[3]; var c = new double[3];
+                for (int i = 0; i < w; i++)
+                {
+                    double px = r.X + i + 0.5, py = r.Y + j + 0.5, ux = px - cx, uy = py - cy;
+                    double dep = Math.Max(0, -SdRoundRect(ux, uy, hx, hy, radius));
+                    double nx, ny; GradRoundRect(ux, uy, hx, hy, radius, out nx, out ny);
+                    double gl = Math.Sqrt(nx * nx + ny * ny); if (gl > 1e-6) { nx /= gl; ny /= gl; }
+                    double u = Math.Min(1, dep / bevel), fall = (1 - u) * (1 - u);
+                    double lower = Math.Max(0, ny), left = Math.Max(0, -nx), upper = Math.Max(0, -ny);
+                    double bt = (dep - 3.1 * S) / (2.1 * S), bump = Math.Exp(-bt * bt);
+                    double shift = S * (3 * fall + (7 * lower + 4 * left + 2 * upper) * bump);
+                    double sx = px - nx * shift, sy = py - ny * shift;
+                    Sample3(src, sw, sh, px, py, near);
+                    SampleCrop(bl, bw, bh, px - x0, py - y0, b);
+                    Sample3(src, sw, sh, sx, sy, sharp);
+                    SampleCrop(bl, bw, bh, sx - x0, sy - y0, diff);
+                    double local = 0.24 + (0.53 * lower + 0.34 * left) * bump, through_w = 1 - Smooth(0.06, 1, u);
+                    for (int k = 0; k < 3; k++)
+                    {
+                        double nr = near[k] / 255, bb = b[k] / 255, sh0 = sharp[k] / 255, df = diff[k] / 255;
+                        double th = df + (sh0 - df) * local;
+                        double m = nr + (bb - nr) * 0.45;
+                        c[k] = m + (th - m) * through_w;
+                    }
+                    double lum = 0.0722 * c[0] + 0.7152 * c[1] + 0.2126 * c[2];
+                    double sat = 1.055 + 0.29 * bump * lower + 0.12 * bump * left, dk = 1 - (0.008 + 0.017 * fall);
+                    for (int k = 0; k < 3; k++)
+                    {
+                        double v = lum + sat * (c[k] - lum);
+                        v += (Math.Max(0, Math.Min(1, 0.42 + 0.40 * v)) - v) * 0.16;
+                        c[k] = v * dk;
+                    }
+                    if (Reflections)
+                    {
+                        double key = Math.Max(0, -0.52 * nx - 0.85 * ny), bounce = Math.Max(0, 0.25 * nx + 0.96 * ny);
+                        double seam = G(dep, 0.41 * S, 0.67 * S), dim = 1 - seam * (0.10 + 0.20 * (1 - key) * (1 - bounce));
+                        double crest = G(dep, 1.0 * S, 0.68 * S), glint = 0.023 + 0.77 * key * key * key * key + 0.57 * Math.Pow(bounce, 6), cm = Math.Min(1, crest * glint);
+                        for (int k = 0; k < 3; k++) { double lit = Math.Max(0, Math.Min(1, 0.57 + sharp[k] / 255 * 0.53)); c[k] = c[k] * dim; c[k] += (lit - c[k]) * cm; }
                     }
                     int oo = (j * w + i) * 4;
                     dst[oo] = Clamp(c[0] * 255); dst[oo + 1] = Clamp(c[1] * 255); dst[oo + 2] = Clamp(c[2] * 255); dst[oo + 3] = 255;
@@ -236,6 +384,9 @@ namespace OpenDock
         }
 
         public static bool Luma = true;
+        // The event horizon: an extra, narrow pull right at the rim (the last few pixels), on top of the lip. 0 = none.
+        public static double Horizon7 = 70;
+        public static double BodyZoom = 0.16;   // how much the Dock glass shifts and magnifies what is behind it (0 = 1:1)
         const double LumaUnit = 2;
 
         static double Smooth(double a, double b, double x) { double t = Math.Max(0, Math.Min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
@@ -248,9 +399,24 @@ namespace OpenDock
             radius = Math.Max(0, Math.Min(radius, minHalf));
             double gradRadius = Math.Min(radius * 1.5, minHalf);
             double wd = Math.Max(0.12, Math.Min(1.4, radius / LumaUnit / 109));   // the study's width: how big the lip is for this glass
-            double lightK = bevel > 0 ? 0.55 : 0.35, glintK = glint > 0 ? 0.5 : 0.2;   // (the study's own light is stronger: on a Dock it glared)
+            double lightK = !Reflections ? 0 : bevel > 0 ? 0.55 : 0.35, glintK = glint > 0 ? 0.5 : 0.2;   // (the study's own light is stronger: on a Dock it glared)
             double ll = Math.Sqrt(0.53 * 0.53 + 1), lx = -0.53 / ll, ly = -1 / ll;   // the light, from above and a little left
             double reach = Math.Min(minHalf, 230 * wd * LumaUnit);                   // beyond this the lens is straight
+            // The Dock: set a little apart from what's behind it -- a bright backdrop gets a slightly darker glass, a dark one a
+            // slightly lighter, so it reads as a separate thing without any border or shadow.
+            double lift = 0, shade = 1;
+            if (Dock)
+            {
+                double ml = 0; int mn = 0;
+                for (int gy = 0; gy < 6; gy++) for (int gx = 0; gx < 24; gx++)
+                {
+                    int ix = (int)(r.X + (gx + 0.5) * r.Width / 24), iy = (int)(r.Y + (gy + 0.5) * r.Height / 6);
+                    if (ix < 0 || iy < 0 || ix >= sw || iy >= sh) continue;
+                    int o3 = (iy * sw + ix) * 4; ml += 0.0722 * src[o3] + 0.7152 * src[o3 + 1] + 0.2126 * src[o3 + 2]; mn++;
+                }
+                ml = mn > 0 ? ml / mn / 255 : 0.5;
+                if (ml > 0.45) shade = 1 - 0.14 * Smooth(0.45, 0.78, ml); else lift = 26 * (1 - Smooth(0.12, 0.45, ml));
+            }
             System.Threading.Tasks.Parallel.For(0, h, j =>
             {
                 var c = new double[3]; var o2 = new double[3];
@@ -266,11 +432,19 @@ namespace OpenDock
                         double gl = Math.Sqrt(nx * nx + ny * ny); if (gl > 1e-6) { nx /= gl; ny /= gl; }
                         double u = du / wd;
                         roll = Math.Exp(-u * 0.061);
-                        double off = wd * (99 * roll + 24 * Math.Exp(-u * 0.43) + 5 * Math.Exp(-u * 0.021)) * LumaUnit
+                        double off = wd * (99 * roll + 24 * Math.Exp(-u * 0.43) + 5 * Math.Exp(-u * 0.021) + Horizon7 * Math.Exp(-u * 0.3)) * LumaUnit
                             * (1 - Smooth(0.35 * minHalf, 0.5 * minHalf, depth));   // (no seam along the middle of a long pane)
                         sx = px - nx * off; sy = py - ny * off;                       // looks inward
                         double al = lx * nx + ly * ny; flash = al * al; flash *= flash;
                         fr = Math.Exp(-du * 0.29);
+                    }
+                    if (Dock)
+                    {
+                        // The whole body of the glass is a thick lens: what's behind is magnified a little and shifted, not seen 1:1 --
+                        // vertically about the middle, horizontally by a bounded amount (so a long pane doesn't slide), plus a small constant offset
+                        double zr = 2 * hy;
+                        sy -= uy * BodyZoom - 0.07 * hy;
+                        sx -= zr * Th(ux / zr) * BodyZoom + 0.06 * hy;
                     }
                     Sample3(src, sw, sh, sx, sy, c);                                  // c = b, g, r (0..255)
                     double lum = (0.2126 * c[2] + 0.7152 * c[1] + 0.0722 * c[0]) / 255;
@@ -279,7 +453,7 @@ namespace OpenDock
                     c[0] += (248 - c[0]) * 0.03; c[1] += (251 - c[1]) * 0.03; c[2] += (255 - c[2]) * 0.03;
                     if (lip)
                     {
-                        if (du < 29)
+                        if (Reflections && du < 29)
                         {
                             Sample3(src, sw, sh, px + nx * 46 * wd * LumaUnit, py + ny * 44 * wd * LumaUnit, o2);   // the scene just outside, reflected
                             double m = 0.19 * fr; for (int k = 0; k < 3; k++) c[k] += (o2[k] - c[k]) * m;
@@ -288,6 +462,15 @@ namespace OpenDock
                         double add = (rim * (0.07 + 0.83 * flash * glintK - 0.185) + fr * (0.23 * flash * glintK - 0.08) + 0.083 * roll) * lightK;
                         double warm = roll * flash * glintK * lightK;
                         c[0] += (add + 0.065 * warm) * 255; c[1] += (add + 0.09 * warm) * 255; c[2] += (add + 0.107 * warm) * 255;
+                    }
+                    c[0] = c[0] * shade + lift; c[1] = c[1] * shade + lift; c[2] = c[2] * shade + lift;
+                    if (Dock)
+                    {
+                        // a bit more colour in the glass, and the outer few pixels a touch deeper: an edge you can see, without a line
+                        double lm = (c[0] + c[1] + c[2]) / 3, bump = 1.28;
+                        for (int k = 0; k < 3; k++) c[k] = lm + (c[k] - lm) * bump;
+                        double edge = 1 - 0.16 * Math.Exp(-du / 2.2);
+                        c[0] *= edge; c[1] *= edge; c[2] *= edge;
                     }
                     double sm = Smooth(0.43, 0.93, lum) * 255 * 0.5;
                     int o = (j * w + i) * 4;
@@ -629,7 +812,7 @@ namespace OpenDock
             glow = new Border { CornerRadius = inner, Opacity = 0, IsHitTestVisible = false, Child = glowLayers, ClipToBounds = true };
             var g = new Grid();
             // (no glint: the radial white glow near the top-left corner looked like a smudge; the rim light stays)
-            g.Children.Add(sheen); g.Children.Add(shade); g.Children.Add(streak); g.Children.Add(hover); g.Children.Add(glow); g.Children.Add(Body);
+            if (Liquid.Reflections) { g.Children.Add(sheen); } g.Children.Add(shade); if (Liquid.Reflections) g.Children.Add(streak); g.Children.Add(hover); g.Children.Add(glow); g.Children.Add(Body);
             Child = g;
             MouseEnter += delegate { hover.Opacity = 1; };
             MouseLeave += delegate { hover.Opacity = 0; Release(); };
