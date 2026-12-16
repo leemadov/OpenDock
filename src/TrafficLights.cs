@@ -665,13 +665,13 @@ namespace OpenDock
                 int which = i;
                 var g = new Grid { Width = D, Height = D, Margin = new Thickness(0, 0, i != 0 ? Gap : 0, 0), Cursor = Cursors.Arrow, Background = Brushes.Transparent };
                 dots[i] = new Ellipse { Width = D, Height = D, StrokeThickness = 0.6 };
-                marks[i] = new TextBlock { Text = glyphs[i], FontSize = i == 0 ? 10 : 13, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)),
+                marks[i] = new TextBlock { Text = glyphs[i], FontSize = i == 0 ? 10 : 13, FontWeight = FontWeights.Normal, Foreground = new SolidColorBrush(Color.FromArgb(135, 60, 20, 0)),
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, i == 0 ? 0 : -2, 0, 0), Opacity = 0, IsHitTestVisible = false };
                 // the reflections: light caught in the bottom of the bead, and a bright window reflection across its top
                 var glow = new Ellipse { Width = D * 0.8, Height = D * 0.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 1), IsHitTestVisible = false,
-                    Fill = new RadialGradientBrush(Color.FromArgb(110, 255, 255, 255), Color.FromArgb(0, 255, 255, 255)) { Center = new Point(0.5, 0.85), GradientOrigin = new Point(0.5, 0.95), RadiusX = 0.6, RadiusY = 0.7 } };
+                    Fill = new RadialGradientBrush(Color.FromArgb(85, 255, 255, 255), Color.FromArgb(0, 255, 255, 255)) { Center = new Point(0.5, 0.85), GradientOrigin = new Point(0.5, 0.95), RadiusX = 0.6, RadiusY = 0.7 } };
                 var shine = new Ellipse { Width = D * 0.66, Height = D * 0.42, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, D * 0.07, 0, 0), IsHitTestVisible = false,
-                    Fill = new LinearGradientBrush(Color.FromArgb(225, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90) };
+                    Fill = new LinearGradientBrush(Color.FromArgb(105, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90) };
                 g.Children.Add(dots[i]); g.Children.Add(glow); g.Children.Add(shine); g.Children.Add(marks[i]);
                 g.PreviewMouseLeftButtonDown += (s, e) =>
                 {
@@ -998,8 +998,7 @@ namespace OpenDock
             var brush = new ImageBrush(bar) { Stretch = Stretch.Fill }; brush.Freeze();
             patch.Background = brush; lastBar = bar;
             bool lightBar = lum / H > 3 * 128;
-            for (int i = 0; i < 3; i++) dots[i].Stroke = new SolidColorBrush(lightBar ? Color.FromArgb(40, 0, 0, 0) : Color.FromArgb(50, 255, 255, 255));
-            grayOff = lightBar ? Color.FromRgb(0xDD, 0xDD, 0xDF) : Color.FromRgb(0x5A, 0x5A, 0x5E);
+                        grayOff = lightBar ? Color.FromRgb(0xDD, 0xDD, 0xDF) : Color.FromRgb(0x5A, 0x5A, 0x5E);
         }
 
         int lastX, lastY, lastW, lastH; string lastSource = "";
@@ -1059,12 +1058,17 @@ namespace OpenDock
             return Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
         }
 
+        static readonly string[] Rim = { "#E2463F", "#E1A116", "#14AE2C" };
+        static Color WithA(Color c, byte a) { return Color.FromArgb(a, c.R, c.G, c.B); }
+        static Color Hex2(string h) { return (Color)ColorConverter.ConvertFromString(h); }
+
         void Paint()
         {
             for (int i = 0; i < 3; i++)
             {
                 Color c = active || hover || Rank(i) < lit ? On[i] : grayOff;   // a bead: lighter at the top, a touch deeper at the bottom
-                Color top = Mix(c, Colors.White, 0.22), bottom = Mix(c, Colors.Black, 0.18);
+                Color top = Mix(c, Colors.White, 0.2), bottom = Mix(c, Colors.Black, 0.1);
+                dots[i].Stroke = new SolidColorBrush(WithA(active || hover || Rank(i) < lit ? Hex2(Rim[i]) : Mix(grayOff, Colors.Black, 0.12), 0xB0));   // the thin darker rim
                 var fill = dots[i].Fill as LinearGradientBrush;
                 if (fill == null || fill.GradientStops.Count != 3 || shownOnce == false)
                     dots[i].Fill = new LinearGradientBrush(new GradientStopCollection { new GradientStop(top, 0), new GradientStop(c, 0.5), new GradientStop(bottom, 1) }, 90);

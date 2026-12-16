@@ -148,10 +148,9 @@ namespace OpenDock
             label.BorderThickness = new Thickness(1);
             labelText.SetResourceReference(TextBlock.ForegroundProperty, "BubbleFg");
             bg.SetResourceReference(Border.BackgroundProperty, "DockTint");
-            bg.SetResourceReference(Border.BorderBrushProperty, "DockBorder");
+            // (no border line round the glass: the lens already gives it an edge)
             sheen.SetResourceReference(Border.BackgroundProperty, "DockSheen");
             bg.Child = sheen;
-            outline.SetResourceReference(Border.BorderBrushProperty, "DockOutline");
             canvas.Children.Add(wall); canvas.Children.Add(lensImg); canvas.Children.Add(outline); canvas.Children.Add(bg); canvas.Children.Add(layer); canvas.Children.Add(label); canvas.Children.Add(edge);
             Content = canvas;
 
@@ -414,7 +413,7 @@ namespace OpenDock
                 double lh, la;
                 Liquid.Strength(Math.Min(pane.Width, pane.Height), out lh, out la);   // (the thickness: a side Dock is tall, not thin)
                 // the Dock reads as a thick slab of glass: its rounded sides lit (see Liquid.Bevel)
-                lh *= 0.6;   // the bent band under the top edge: thinner, so the reflection sits higher
+                lh *= 0.6; la *= 0.6;   // the bent band under the top edge: thinner (so the reflection sits higher), and pulled less in step, so the bend keeps its slope and doesn't ripple
                 lensImg.Source = Liquid.Smear(Liquid.Lens(capPx, capW, capH, r, radius * sy, lh * sy, la * Liquid.Pull * sy, false, 0, 1.5, 0.7, 0.55, Liquid.Falloff), radius * sy, lh * sy, Liquid.RimSmear * sy);
                 lensAt = pane; lensDirty = false;
             }

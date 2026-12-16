@@ -230,6 +230,22 @@ namespace OpenDock
             return b;
         }
 
+        // The same Liquid Glass as everywhere else, on a window's or menu's frosted backdrop (the picture is the pane: its
+        // edge bends). Very big panes are left flat: the bend is redone on every move and would cost too much there.
+        static BitmapSource Bend(BitmapSource img, double radiusPx)
+        {
+            if (!Liquid.Luma || img == null) return img;
+            int w = img.PixelWidth, h = img.PixelHeight;
+            if (w < 8 || h < 8 || (long)w * h > 1500000) return img;
+            try
+            {
+                var conv = new FormatConvertedBitmap(img, PixelFormats.Bgr32, null, 0);
+                var px = new byte[w * h * 4]; conv.CopyPixels(px, w * 4, 0);
+                return Liquid.Lens(px, w, h, new Rect(0, 0, w, h), radiusPx, 0, 0, false, 0, 1.5, 0.5, 1, 0);
+            }
+            catch { return img; }
+        }
+
         static Brush Pane(ImageSource img, Brush tint)
         {
             var r = new Rect(0, 0, 1, 1);
@@ -260,7 +276,7 @@ namespace OpenDock
                 Native.GetWindowRect(new WindowInteropHelper(w).Handle, out rc);
                 capturing = true;
                 long seen = sum;
-                System.Threading.Tasks.Task.Run(() => { long s = seen; var img = Behind(rc.Left, rc.Top, rc.Right - rc.Left, rc.Bottom - rc.Top, 2, ref s); return Tuple.Create(img, s); })
+                System.Threading.Tasks.Task.Run(() => { long s = seen; var img = Bend(Behind(rc.Left, rc.Top, rc.Right - rc.Left, rc.Bottom - rc.Top, 2, ref s), 12 * App.Dpi / 2); return Tuple.Create(img, s); })
                     .ContinueWith(task =>
                     {
                         capturing = false;
@@ -327,7 +343,7 @@ namespace OpenDock
             if (!Exclude(src.Handle)) { panel.Background = WallpaperPane((Brush)panel.FindResource("MenuGlass"), new Rect(p.X / App.Dpi, p.Y / App.Dpi, panel.ActualWidth, panel.ActualHeight)); return; }
             long sum = 0;
             var img = Behind((int)p.X, (int)p.Y, (int)(panel.ActualWidth * App.Dpi), (int)(panel.ActualHeight * App.Dpi), 2, ref sum);
-            if (img != null) panel.Background = Pane(img, (Brush)panel.FindResource("MenuGlass"));
+            if (img != null) panel.Background = Pane(Bend(img, 10 * App.Dpi / 2), (Brush)panel.FindResource("MenuGlass"));
         }
     }
 }

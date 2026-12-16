@@ -112,12 +112,17 @@ namespace OpenDock
                     if (times.Count > 10) { leaveAlone[h] = DateTime.UtcNow.AddSeconds(8); times.Clear(); Clear(h); return; }
                 }
                 if (Docked(h, fr)) { Clear(h); return; }   // maximized, full screen or snapped to the screen's edges: square, like Windows draws it
-                int b1 = unchecked((int)0xFFFFFFFE);
-                int round = 1; Native.DwmSetWindowAttribute(h, 33, ref round, 4);          // no Windows rounding: it would show as a fringe
-                Native.DwmSetWindowAttribute(h, 34, ref b1, 4);                           // no Windows outline
-                var rgn = Native.CreateRoundRectRgn(fr.Left - wr.Left, fr.Top - wr.Top, fr.Right - wr.Left + 1, fr.Bottom - wr.Top + 1, d, d);
-                if (Native.SetWindowRgn(h, rgn, true) == 0) { Native.DeleteObject(rgn); return; }
                 bool first = !done.ContainsKey(h);
+                // The two DWM attributes are set once per window, not on every resize step: each write makes DWM redraw the frame, which flickered while dragging a corner.
+                if (first)
+                {
+                    int b1 = unchecked((int)0xFFFFFFFE);
+                    int round = 1; Native.DwmSetWindowAttribute(h, 33, ref round, 4);      // no Windows rounding: it would show as a fringe
+                    Native.DwmSetWindowAttribute(h, 34, ref b1, 4);                       // no Windows outline
+                }
+                var rgn = Native.CreateRoundRectRgn(fr.Left - wr.Left, fr.Top - wr.Top, fr.Right - wr.Left + 1, fr.Bottom - wr.Top + 1, d, d);
+                // (no forced repaint when only the size changed: the window repaints itself as it resizes, and a second paint flashes)
+                if (Native.SetWindowRgn(h, rgn, first) == 0) { Native.DeleteObject(rgn); return; }
                 done[h] = key;
                 if (first) Save();
             }

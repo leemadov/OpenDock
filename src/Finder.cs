@@ -208,11 +208,12 @@ namespace OpenDock
             {
                 var act = acts[i];
                 var e = new Ellipse { Width = 13, Height = 13, StrokeThickness = 0.7 };
-                var shine = new Ellipse { Width = 8, Height = 4.6, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1.3, 0, 0), IsHitTestVisible = false,
-                    Fill = new LinearGradientBrush(Color.FromArgb(200, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90) };
-                var edge = new Ellipse { Width = 13, Height = 13, StrokeThickness = 0.6, IsHitTestVisible = false,
-                    Stroke = new LinearGradientBrush(Color.FromArgb(0x70, 255, 255, 255), Color.FromArgb(0x10, 255, 255, 255), 90) };
-                var t = new TextBlock { Text = glyphs[i], FontSize = 11, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromArgb(170, 70, 0, 0)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 0, 0), Opacity = 0, IsHitTestVisible = false };
+                // the classic Mac button: a flat colour with a thin darker rim and just a breath of light at the top (no glossy shine)
+                var shine = new Ellipse { Width = 9, Height = 5, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0.8, 0, 0), IsHitTestVisible = false,
+                    Fill = new LinearGradientBrush(Color.FromArgb(105, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90) };
+                var edge = new Ellipse { Width = 13, Height = 13, StrokeThickness = 0.5, IsHitTestVisible = false,
+                    Stroke = new LinearGradientBrush(Color.FromArgb(0x00, 255, 255, 255), Color.FromArgb(0x70, 255, 255, 255), 90) };   // light caught along the bottom edge
+                var t = new TextBlock { Text = glyphs[i], FontSize = 10, FontWeight = FontWeights.Normal, Foreground = new SolidColorBrush(Color.FromArgb(135, 60, 20, 0)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 0, 0), Opacity = 0, IsHitTestVisible = false };
                 var squash = new ScaleTransform(1, 1); var move = new TranslateTransform();
                 var g = new Grid { Width = 13, Height = 13, Margin = new Thickness(0, 0, 8, 0), Background = Brushes.Transparent, RenderTransformOrigin = new Point(0.5, 0.5) };
                 var tg = new TransformGroup(); tg.Children.Add(squash); tg.Children.Add(move); g.RenderTransform = tg;
@@ -403,9 +404,9 @@ namespace OpenDock
                 // Glass bead: brighter at the top where the light comes through, deeper at the bottom.
                 bool colored = active || i < lightsLit;
                 var c = (Color)ColorConverter.ConvertFromString(colored ? On[i] : Theme.Dark ? "#4A4A4D" : "#D5D5D7");
-                var top = Color.FromRgb((byte)(c.R + (255 - c.R) * 0.28), (byte)(c.G + (255 - c.G) * 0.28), (byte)(c.B + (255 - c.B) * 0.28));
-                var bottom = Color.FromRgb((byte)(c.R * 0.86), (byte)(c.G * 0.86), (byte)(c.B * 0.86));
-                var rim = (Color)ColorConverter.ConvertFromString(colored ? Rim[i] : Theme.Dark ? "#5A5A5D" : "#C5C5C7");
+                var top = Color.FromRgb((byte)(c.R + (255 - c.R) * 0.2), (byte)(c.G + (255 - c.G) * 0.2), (byte)(c.B + (255 - c.B) * 0.2));
+                var bottom = Color.FromRgb((byte)(c.R * 0.9), (byte)(c.G * 0.9), (byte)(c.B * 0.9));
+                var rim = (Color)ColorConverter.ConvertFromString(colored ? Rim[i] : Theme.Dark ? "#5A5A5D" : "#C5C5C7"); rim = Color.FromArgb(0xB0, rim.R, rim.G, rim.B);   // a soft rim, not a line
                 var fill = lights[i].Fill as LinearGradientBrush;
                 if (fill == null || fill.GradientStops.Count != 3)
                 {

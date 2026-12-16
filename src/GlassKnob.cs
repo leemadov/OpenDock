@@ -204,7 +204,7 @@ namespace OpenDock
             }
             var lr = new Rect(m * k, m * k, r.Width * k, r.Height * k);
             // Lee's ray-traced glass (Lens3D): domed front, hollowed back, rounded rim, n = 1.5, studio-sky reflections
-            lens = Lens3D.Render(px, pw, ph, lr, r.Height / 2 * k, 0.025, 0);
+            lens = Liquid.Luma ? Liquid.Lens(px, pw, ph, lr, r.Height / 2 * k, 0, 0, false, 0, 1.16, 0.5, 1, 0) : Lens3D.Render(px, pw, ph, lr, r.Height / 2 * k, 0.025, 0);
             lensRect = r;
         }
 
