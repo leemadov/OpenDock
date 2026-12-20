@@ -110,8 +110,8 @@ namespace OpenDock
         readonly List<DockItem> items = new List<DockItem>();
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly GhostWindow ghost = new GhostWindow();
-        const double Gap = 6;   // space between dock and screen edge
-        const double WindowGap = 7;   // extra room kept between the Dock and a maximized window above it (the space the Dock reserves)
+        const double Gap = 0;   // space between dock and screen edge
+        const double WindowGap = 0;   // extra room kept between the Dock and a maximized window above it (the space the Dock reserves)
         double slot, magSlot, bgH, H, W, last, dt, mag, hide, labelA, hoverLeftAt, bgL, bgR, bgTop;
         bool looping, hovering, menuOpen, dropActive, dragOut, trashFull, tiles;
         DockItem press, drag, labelItem, dropHot, trash;
@@ -260,7 +260,7 @@ namespace OpenDock
                 reserved = monitor;
                 Position();
             }
-            else Bar.Reserve((int)Math.Round((bgH + Gap + 4 + WindowGap) * App.Dpi)); // calls Position via Placed
+            else Bar.Reserve((int)Math.Round((bgH + Gap + WindowGap) * App.Dpi)); // calls Position via Placed
         }
 
         void Position()

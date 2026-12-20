@@ -88,7 +88,7 @@ namespace OpenDock
             for (int i = 0; i < keys.Length; i++) r[keys[i]] = B(Dark ? dark[i] : light[i]);
             // macOS 27's dock is close to clear glass: little tint, so the wallpaper shows through, held together
             // by a bright rim along the top. The Liquid Glass slider sets how much tint every glass surface gets.
-            r["DockTint"] = Tint(Dark ? "#3016181C" : "#30E6E7EC");
+            r["DockTint"] = Tint(Dark ? "#0C16181C" : "#08E6E7EC");
             r["Glass"] = Tint(Dark ? "#C72A2A2D" : "#CCF4F4F6");
             // Dock glass: a thin rim that catches light along the top, and a soft sheen fading down the pane.
             r["DockBorder"] = Fade(Dark ? "#7AFFFFFF" : "#D9FFFFFF", Dark ? "#12FFFFFF" : "#2EFFFFFF", 1);

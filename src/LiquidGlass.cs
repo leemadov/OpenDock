@@ -43,6 +43,7 @@ namespace OpenDock
         {
             int w = Math.Max(1, (int)Math.Round(r.Width)), h = Math.Max(1, (int)Math.Round(r.Height));
             var dst = new byte[checked(w * h * 4)];
+            if (Media || MediaAll) return RenderLuma(src, sw, sh, r, radius, bevel, glint);   // the media tile
             if (Final) return RenderFinal(src, sw, sh, r, radius);
             if (Dock && DockV7) return RenderLuma(src, sw, sh, r, radius, bevel, glint);   // the Dock uses Luma 7's glass
             if (Atlas) return Dock ? RenderAtlasDock(src, sw, sh, r, radius) : RenderAtlas(src, sw, sh, r, radius);
@@ -384,6 +385,15 @@ namespace OpenDock
         }
 
         public static bool Luma = true;
+        // The media tile's glass (Media-tile-update): Luma 7's lens with the 128-unit ray -- which crossed the corner's curvature
+        // radius -- bounded to 0.36 of the corner radius and eased to zero before the medial axis, edge detail filtered by a frosted copy,
+        // and a softer rim. Set around the one call that renders the Control Center's media tile.
+        public static bool Media;
+        public static double DockRimWidth = 0.75, DockRimLight = 0.95;   // the Dock bar's rim: thicker and brighter than the other panes'
+        public static bool Look;   // the Control Center's look: bright rim light and a frosted edge, as in the reference (only while its tiles render)
+        public static double RimWidth = 4;   // the border of the updated glass, as a multiple of the study's (1 = its fine line)
+        public static bool MediaAll = true;   // the updated Liquid Glass (Media-tile-update) for every pane, the Dock bar included
+        public static double MediaFrost = 0.25;   // how far the media tile's rim is frosted (the study uses 0.59; 0 = off, which is how it looks cleanest)
         // The event horizon: an extra, narrow pull right at the rim (the last few pixels), on top of the lip. 0 = none.
         public static double Horizon7 = 70;
         public static double BodyZoom = 0.16;   // how much the Dock glass shifts and magnifies what is behind it (0 = 1:1)
@@ -393,19 +403,23 @@ namespace OpenDock
 
         static BitmapSource RenderLuma(byte[] src, int sw, int sh, Rect r, double radius, double bevel, double glint)
         {
+            bool look = Look || (Dock && MediaAll), refl = Reflections || Look;   // (the Dock keeps the borders but not the reflected scene: at its top it reflected the white window above)   // the Dock bar has the Control Center's borders too
+            bool media = Media || MediaAll;   // the updated glass: the media tile's, on everything including the Dock bar
             int w = Math.Max(1, (int)Math.Round(r.Width)), h = Math.Max(1, (int)Math.Round(r.Height));
             var dst = new byte[checked(w * h * 4)];
             double hx = r.Width / 2, hy = r.Height / 2, cx = r.X + hx, cy = r.Y + hy, minHalf = Math.Min(hx, hy);
             radius = Math.Max(0, Math.Min(radius, minHalf));
             double gradRadius = Math.Min(radius * 1.5, minHalf);
             double wd = Math.Max(0.12, Math.Min(1.4, radius / LumaUnit / 109));   // the study's width: how big the lip is for this glass
-            double lightK = !Reflections ? 0 : bevel > 0 ? 0.55 : 0.35, glintK = glint > 0 ? 0.5 : 0.2;   // (the study's own light is stronger: on a Dock it glared)
+            double rw = Dock ? DockRimWidth : RimWidth, lightK = look ? 0.85 : media ? (Dock ? DockRimLight : 0.5) : !Reflections ? 0 : bevel > 0 ? 0.55 : 0.35, glintK = look ? 1 : glint > 0 ? 0.5 : 0.2;   // (the study's own light is stronger: on a Dock it glared)
             double ll = Math.Sqrt(0.53 * 0.53 + 1), lx = -0.53 / ll, ly = -1 / ll;   // the light, from above and a little left
             double reach = Math.Min(minHalf, 230 * wd * LumaUnit);                   // beyond this the lens is straight
             // The Dock: set a little apart from what's behind it -- a bright backdrop gets a slightly darker glass, a dark one a
             // slightly lighter, so it reads as a separate thing without any border or shadow.
-            double lift = 0, shade = 1;
-            if (Dock)
+            byte[] mbl = null; int mx0 = 0, my0 = 0, mbw = 0, mbh = 0;
+            if (media) mbl = BlurCrop(src, sw, sh, r, 24, Math.Max(2, (int)Math.Round(minHalf * 0.07)), out mx0, out my0, out mbw, out mbh);
+            double lift = 0, shade = Dock && media ? 0.96 : 1;   // the Dock (as in the reference): clear glass a touch darker and greyer than what is behind it, never brighter
+            if (Dock && !media)
             {
                 double ml = 0; int mn = 0;
                 for (int gy = 0; gy < 6; gy++) for (int gx = 0; gx < 24; gx++)
@@ -415,7 +429,7 @@ namespace OpenDock
                     int o3 = (iy * sw + ix) * 4; ml += 0.0722 * src[o3] + 0.7152 * src[o3 + 1] + 0.2126 * src[o3 + 2]; mn++;
                 }
                 ml = mn > 0 ? ml / mn / 255 : 0.5;
-                if (ml > 0.45) shade = 1 - 0.14 * Smooth(0.45, 0.78, ml); else lift = 26 * (1 - Smooth(0.12, 0.45, ml));
+                if (ml > 0.45) shade = 1 - 0.06 * Smooth(0.45, 0.78, ml); else lift = 10 * (1 - Smooth(0.12, 0.45, ml));
             }
             System.Threading.Tasks.Parallel.For(0, h, j =>
             {
@@ -424,7 +438,7 @@ namespace OpenDock
                 {
                     double px = r.X + i + 0.5, py = r.Y + j + 0.5, ux = px - cx, uy = py - cy;
                     double depth = Math.Max(0, -SdRoundRect(ux, uy, hx, hy, radius));
-                    double sx = px, sy = py, nx = 0, ny = 0, roll = 0, flash = 0, fr = 0, du = depth / LumaUnit;
+                    double sx = px, sy = py, nx = 0, ny = 0, roll = 0, flash = 0, fr = 0, du = depth / LumaUnit, mshoulder = 0;
                     bool lip = depth < reach;
                     if (lip)
                     {
@@ -432,13 +446,16 @@ namespace OpenDock
                         double gl = Math.Sqrt(nx * nx + ny * ny); if (gl > 1e-6) { nx /= gl; ny /= gl; }
                         double u = du / wd;
                         roll = Math.Exp(-u * 0.061);
-                        double off = wd * (99 * roll + 24 * Math.Exp(-u * 0.43) + 5 * Math.Exp(-u * 0.021) + Horizon7 * Math.Exp(-u * 0.3)) * LumaUnit
+                        double rU = radius / LumaUnit, shoulder = media ? 1 - Smooth(0, rU * 0.96, du) : 0;
+                        double off = media ? (Dock ? 0.18 : 0.36) * rU * shoulder * LumaUnit : wd * (99 * roll + 24 * Math.Exp(-u * 0.43) + 5 * Math.Exp(-u * 0.021) + Horizon7 * Math.Exp(-u * 0.3)) * LumaUnit
                             * (1 - Smooth(0.35 * minHalf, 0.5 * minHalf, depth));   // (no seam along the middle of a long pane)
+                        if (media) { roll *= 0.66; mshoulder = shoulder; }
                         sx = px - nx * off; sy = py - ny * off;                       // looks inward
                         double al = lx * nx + ly * ny; flash = al * al; flash *= flash;
                         fr = Math.Exp(-du * 0.29);
+                        if (media) { flash *= 0.64; fr *= 0.53; }
                     }
-                    if (Dock)
+                    if (Dock && !media)   // (the updated glass has no body zoom/shift on the Dock: it made the backdrop jump at the Dock's edge)
                     {
                         // The whole body of the glass is a thick lens: what's behind is magnified a little and shifted, not seen 1:1 --
                         // vertically about the middle, horizontally by a bounded amount (so a long pane doesn't slide), plus a small constant offset
@@ -447,33 +464,45 @@ namespace OpenDock
                         sx -= zr * Th(ux / zr) * BodyZoom + 0.06 * hy;
                     }
                     Sample3(src, sw, sh, sx, sy, c);                                  // c = b, g, r (0..255)
+                    if (media && (MediaFrost > 0 || look))
+                    {
+                        SampleCrop(mbl, mbw, mbh, sx - mx0, sy - my0, o2);             // only the compressed edge detail is filtered; the middle stays clear
+                        double fm = look ? (Dock ? 0 : 0.5) * mshoulder : MediaFrost; for (int k = 0; k < 3; k++) c[k] += (o2[k] - c[k]) * fm;
+                    }
                     double lum = (0.2126 * c[2] + 0.7152 * c[1] + 0.0722 * c[0]) / 255;
-                    for (int k = 0; k < 3; k++) c[k] = (lum * 255 + (c[k] - lum * 255) * 1.16);
+                    for (int k = 0; k < 3; k++) c[k] = (lum * 255 + (c[k] - lum * 255) * (Dock && media ? 0.92 : 1.16));
                     // the faint warm tint (0.066 toward off-white)
-                    c[0] += (248 - c[0]) * 0.03; c[1] += (251 - c[1]) * 0.03; c[2] += (255 - c[2]) * 0.03;
+                    double wt = Dock && media ? 0 : media ? 0.012 : 0.03; c[0] += (248 - c[0]) * wt; c[1] += (251 - c[1]) * wt; c[2] += (255 - c[2]) * wt;
                     if (lip)
                     {
-                        if (Reflections && du < 29)
+                        if (refl && du < 29)
                         {
                             Sample3(src, sw, sh, px + nx * 46 * wd * LumaUnit, py + ny * 44 * wd * LumaUnit, o2);   // the scene just outside, reflected
                             double m = 0.19 * fr; for (int k = 0; k < 3; k++) c[k] += (o2[k] - c[k]) * m;
                         }
-                        double rim = du < 10 ? Math.Exp(-Math.Abs(du - 1.1) * 1.4) : 0;
+                        double rim = media ? 0.58 * Math.Exp(-0.4624 * ((du - 1.1 * rw) / rw) * ((du - 1.1 * rw) / rw)) : du < 10 ? Math.Exp(-Math.Abs(du - 1.1) * 1.4) : 0;
                         double add = (rim * (0.07 + 0.83 * flash * glintK - 0.185) + fr * (0.23 * flash * glintK - 0.08) + 0.083 * roll) * lightK;
-                        double warm = roll * flash * glintK * lightK;
+                        if (Dock && media)   // the Dock's rim: a clear, even line all the way round (never a dark one), a little brighter on the lit side, and no wash of light over the glass
+                        {
+                            double ring = Math.Exp(-0.5 * ((du - 1.1 * rw) / (0.55 * rw)) * ((du - 1.1 * rw) / (0.55 * rw)));
+                            double d2 = (du - 1.1 * rw - 2.6) / (0.5 * rw + 0.3);
+                            add = ring * (0.16 + 0.34 * flash) * DockRimLight;   // (+ the faint second line just inside, as on the reference)
+                        }
+                        double warm = Dock && media ? 0 : roll * flash * glintK * lightK;
                         c[0] += (add + 0.065 * warm) * 255; c[1] += (add + 0.09 * warm) * 255; c[2] += (add + 0.107 * warm) * 255;
                     }
                     c[0] = c[0] * shade + lift; c[1] = c[1] * shade + lift; c[2] = c[2] * shade + lift;
-                    if (Dock)
+                    if (Dock && !media)
                     {
                         // a bit more colour in the glass, and the outer few pixels a touch deeper: an edge you can see, without a line
-                        double lm = (c[0] + c[1] + c[2]) / 3, bump = 1.28;
+                        double lm = (c[0] + c[1] + c[2]) / 3, bump = 1.1;
                         for (int k = 0; k < 3; k++) c[k] = lm + (c[k] - lm) * bump;
-                        double edge = 1 - 0.16 * Math.Exp(-du / 2.2);
+                        double edge = 1 - 0.10 * Math.Exp(-du / 2.2);
                         c[0] *= edge; c[1] *= edge; c[2] *= edge;
                     }
                     double sm = Smooth(0.43, 0.93, lum) * 255 * 0.5;
                     int o = (j * w + i) * 4;
+                    if (Dock && media) sm = 0;
                     dst[o] = Clamp(c[0] + 0.027 * sm); dst[o + 1] = Clamp(c[1] + 0.034 * sm); dst[o + 2] = Clamp(c[2] + 0.033 * sm); dst[o + 3] = 255;
                 }
             });
@@ -598,6 +627,7 @@ namespace OpenDock
         // pixels (half the height for a capsule or a circle); `blur` is in pixels.
         public static BitmapSource Smear(BitmapSource lens, double radius, double band, double blur)
         {
+            if (MediaAll) return lens;   // the updated glass has its own soft rim
             return RenderSmear(lens, radius, band, blur, true);
         }
 
@@ -761,7 +791,7 @@ namespace OpenDock
         public readonly ScaleTransform Zoom = new ScaleTransform(1, 1);
         readonly TranslateTransform lean = new TranslateTransform();
         public Brush Glass;
-        public bool Active, Quiet, Interactive;
+        public bool Active, Quiet, Interactive, Media;
         public Color Accent = Color.FromRgb(0x0A, 0x84, 0xFF);
         public TextBlock Icon;
         readonly Border hover, glow;
@@ -988,7 +1018,7 @@ namespace OpenDock
             var tint = (Brush)Resources["CcTint"];
             foreach (var t in tiles)
             {
-                t.Glass = px != null ? TileGlass(px, pw, ph, t.At, t.Radius, k, tint) : Glass.WallpaperPane(tint, new Rect(Left + t.At.X, Top + t.At.Y, t.At.Width, t.At.Height));
+                t.Glass = px != null ? TileGlass(px, pw, ph, t.At, t.Radius, k, tint, t.Media, true) : Glass.WallpaperPane(tint, new Rect(Left + t.At.X, Top + t.At.Y, t.At.Width, t.At.Height));
                 t.Paint(light);
             }
         }
@@ -999,12 +1029,14 @@ namespace OpenDock
         const double LensDepth = 1, LensPull = 1, Vibrancy = 1.5;    // on top of Liquid.Strength's rule
 
         // One tile's glass from the panel's capture (`px`, `k` capture px per DIP): its slice of the backdrop, bent, under the tint.
-        public static Brush TileGlass(byte[] px, int pw, int ph, Rect r, double radius, double k, Brush tint)
+        public static Brush TileGlass(byte[] px, int pw, int ph, Rect r, double radius, double k, Brush tint, bool media = false, bool look = false)
         {
             double lh, la;
             Liquid.Strength(Math.Min(r.Width, r.Height), out lh, out la);
-            var lens = Liquid.Lens(px, pw, ph, new Rect(r.X * k, r.Y * k, r.Width * k, r.Height * k), radius * k, lh * LensDepth * k, la * LensPull * Liquid.Pull * k, false, 0, Vibrancy, 0, 1, Liquid.Falloff);
-            lens = Liquid.Smear(lens, radius * k, lh * LensDepth * k, Liquid.RimSmear * k);
+            BitmapSource lens;
+            Liquid.Media = media; Liquid.Look = look;
+            try { lens = Liquid.Lens(px, pw, ph, new Rect(r.X * k, r.Y * k, r.Width * k, r.Height * k), radius * k, lh * LensDepth * k, la * LensPull * Liquid.Pull * k, false, 0, Vibrancy, 0, 1, Liquid.Falloff); } finally { Liquid.Media = false; Liquid.Look = false; }
+            if (!media) lens = Liquid.Smear(lens, radius * k, lh * LensDepth * k, Liquid.RimSmear * k);
             return Glass.Slice(lens, new Rect(0, 0, 1, 1), tint);
         }
 

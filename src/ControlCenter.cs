@@ -163,7 +163,7 @@ namespace OpenDock
             btTile = Circle(0, 1, "\uE702", Blue, "Bluetooth", delegate { if (Radios.Has(RadioKind.Bluetooth)) Radios.Set(RadioKind.Bluetooth, !Radios.On(RadioKind.Bluetooth), ShowRadios); });
             airTile = Circle(1, 1, "\uE709", Orange, "Airplane mode", delegate { Radios.SetAirplane(!Radios.Airplane, ShowRadios); });
 
-            musicTile = Add(new GlassTile(new Rect(X(2), Y(0), 2 * U + G, 2 * U + G), 32));
+            musicTile = Add(new GlassTile(new Rect(X(2), Y(0), 2 * U + G, 2 * U + G), 32)); musicTile.Media = true;
 
             focusTile = Pill(2, 0, out focusDot, out focusGlyph, "\uE708", "Focus", out focusSub);
             // The round switch turns Do Not Disturb on and off; the rest of the tile lists every Focus.
