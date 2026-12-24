@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Interop;
 using Microsoft.Win32;
@@ -166,6 +167,11 @@ namespace OpenDock
                 WindowsBanners.ReadWorked(); Settings.Banners=false; WindowsBanners.Sync(); Check(asBefore(),"pop-ups stayed hidden with banners off");
                 Settings.Banners=true; WindowsBanners.Sync(); Check(asBefore(),"pop-ups were hidden before the first new read");
                 WindowsBanners.ReadWorked(); WindowsBanners.Restore(); Check(asBefore(),"quitting left pop-ups hidden");
+
+                // a GlassDock that was killed: only its written record is left for the next copy, or for --recover
+                WindowsBanners.ReadWorked(); WindowsBanners.Sync(); Check(hidden(),"fixture: pop-ups should be hidden again");
+                ((System.Collections.IDictionary)typeof(WindowsBanners).GetField("changed",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null)).Clear();
+                WindowsBanners.Recover(); Check(asBefore()&&!File.Exists(Path.Combine(Settings.DataDir,"hidden-banners.txt")),"a killed GlassDock left pop-ups hidden");
             }
             finally
             {

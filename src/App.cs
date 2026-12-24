@@ -339,9 +339,12 @@ namespace OpenDock
         public static void Release()
         {
             if (!hidden) return;
-            foreach (var b in Bars()) Native.ShowWindow(b, Native.SW_SHOW);
+            ShowAgain();
             hidden = false;
         }
+
+        // (also for a GlassDock that didn't hide it itself: the one that did has stopped)
+        public static void ShowAgain() { foreach (var b in Bars()) Native.ShowWindow(b, Native.SW_SHOW); }
 
         // Turning the setting off puts the taskbar back exactly as it was.
         public static void Restore()
@@ -376,11 +379,14 @@ namespace OpenDock
         static DispatcherTimer refresh;
         static bool cleaned;
 
+        const string OneInstance = "OpenDock.SingleInstance";
+
         [STAThread]
         static void Main(string[] args)
         {
+            if (args.Contains("--recover")) { Recover(); return; }
             bool first;
-            using (var mutex = new Mutex(true, "OpenDock.SingleInstance", out first))
+            using (var mutex = new Mutex(true, OneInstance, out first))
             {
                 if (!first && args.Contains("--restart"))
                 {
@@ -484,7 +490,9 @@ namespace OpenDock
                     bool again = MayRestart();
                     Log(again ? "UI unresponsive for ~12s; restarting" : "UI unresponsive again; restarted too often, so stopping");
                     Emergency();
-                    if (again) System.Diagnostics.Process.Start(Assembly.GetExecutingAssembly().Location, "--restart");
+                    // a fresh copy also puts back everything else as it starts; when there won't be one, a helper does
+                    try { System.Diagnostics.Process.Start(Assembly.GetExecutingAssembly().Location, again ? "--restart" : "--recover"); }
+                    catch (Exception ex) { Log(ex); }   // (the stuck copy goes either way)
                     System.Diagnostics.Process.GetCurrentProcess().Kill();   // the stuck thread can't run a clean exit
                 }
             }) { IsBackground = true, Name = "GlassDock watchdog" };
@@ -492,12 +500,45 @@ namespace OpenDock
         }
 
         // What can be put right from outside the stuck UI thread before the process goes: the taskbar comes back,
-        // and a lock screen that was up hands over to Windows' own lock.
+        // and a lock screen that was up hands over to Windows' own lock. (The rest: Recover, or the next start.)
         static void Emergency()
         {
             try { if (LockScreen.Active) Native.LockWorkStation(); } catch { }
             try { Taskbar.Release(); } catch { }
             try { FocusMode.Suspend(); } catch { }
+        }
+
+        // "GlassDock.exe --recover": GlassDock hung once too often and won't be restarted. Once it's gone, this puts back what
+        // it had written down but couldn't undo from outside its stuck thread, and says what happened.
+        static void Recover()
+        {
+            Native.SetProcessDPIAware();   // window positions were saved in real pixels
+            bool done;
+            using (var mutex = new Mutex(false, OneInstance))
+            {
+                bool mine;
+                try { mine = mutex.WaitOne(15000); } catch (AbandonedMutexException) { mine = true; }   // the hung copy is gone
+                if (!mine) return;   // a GlassDock is running after all: it puts things back itself
+                Settings.Load();
+                // off to the side: Explorer (its desktop icons) may be what hung, and the message below should still come
+                var work = new Thread(PutBackSaved) { IsBackground = true };
+                work.Start();
+                done = work.Join(10000);
+                mutex.ReleaseMutex();
+            }
+            Native.MessageBox(IntPtr.Zero, "GlassDock kept getting stuck, so it has closed instead of starting again.\n\n"
+                + (done ? "The Windows taskbar, notifications, windows and desktop icons it had changed should be back as they were. " : "Not everything it had changed could be put back; opening GlassDock and quitting it does the rest. ")
+                + "You can open GlassDock again whenever you like.\n\nWhat happened is in " + Settings.LogFile, "GlassDock", 0x30 /* warning */ | 0x10000 /* SETFOREGROUND */ | 0x40000 /* TOPMOST */);
+        }
+
+        static void PutBackSaved()
+        {
+            if (Settings.HideTaskbar) PutBack("Taskbar", Taskbar.ShowAgain);
+            PutBack("Focus", FocusMode.Suspend);
+            PutBack("Windows' pop-ups", WindowsBanners.Recover);
+            PutBack("Stage Manager", StageManager.Recover);
+            PutBack("Window corners", WindowCorners.Recover);
+            PutBack("Desktop icons", CustomDesktop.RestoreWindows);
         }
 
         // No more than 3 automatic restarts in 10 minutes: a hang that comes back every time (a dead network drive,

@@ -104,6 +104,9 @@ namespace OpenDock
             try { if (File.Exists(Record)) File.Delete(Record); } catch { }
         }
 
+        // After a GlassDock that stopped without putting them back.
+        public static void Recover() { Load(); Restore(); }
+
         static void Save()
         {
             try { File.WriteAllLines(Record, changed.Select(p => p.Key + "\t" + p.Value).ToArray(), new UTF8Encoding(false)); } catch { }
