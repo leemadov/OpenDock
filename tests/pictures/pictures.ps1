@@ -36,7 +36,8 @@ public static class T {
   public static void Lift() { Key(0x5B, false); Key(0x10, false); Key(0x87, false); Key(0x87, true); Key(0x10, true); Key(0x5B, true); Thread.Sleep(350); }
   public static void Shot(string file) {
     var b = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
-    using (var i = new Bitmap(b.Width, b.Height)) using (var g = Graphics.FromImage(i)) { g.CopyFromScreen(b.X, b.Y, 0, 0, b.Size); i.Save(file, System.Drawing.Imaging.ImageFormat.Png); } }
+    using (var i = new Bitmap(b.Width, b.Height)) using (var g = Graphics.FromImage(i)) { g.CopyFromScreen(b.X, b.Y, 0, 0, b.Size); i.Save(file, System.Drawing.Imaging.ImageFormat.Png); Small(i, file); } }
+  static void Small(Bitmap i, string file) { foreach (var c in System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders()) if (c.MimeType == "image/jpeg") { var p = new System.Drawing.Imaging.EncoderParameters(1); p.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 93L); i.Save(file.Replace(".png", ".jpg"), c, p); } }
   public static string List() { var o = new System.Text.StringBuilder(); EnumWindows((h, l) => { if (!IsWindowVisible(h)) return true; var t = new System.Text.StringBuilder(200); GetWindowText(h, t, 200); var c = new System.Text.StringBuilder(200); GetClassName(h, c, 200); R r; GetWindowRect(h, out r); o.AppendLine(h + " [" + c + "] " + t + " " + r.L + "," + r.T + " " + (r.Rt - r.L) + "x" + (r.B - r.T)); return true; }, IntPtr.Zero); return o.ToString(); }
   public static IntPtr Find(string cls, string title) { IntPtr f = IntPtr.Zero; EnumWindows((h, l) => { if (!IsWindowVisible(h)) return true; var t = new System.Text.StringBuilder(200); GetWindowText(h, t, 200); var c = new System.Text.StringBuilder(200); GetClassName(h, c, 200); if ((cls == "" || c.ToString() == cls) && t.ToString().Contains(title)) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
 }
@@ -81,4 +82,11 @@ if (Test-Path "$data\error.log") { Get-Content "$data\error.log" | Select-Object
 Start-Process "$App\bin\GlassDock.exe" "--quit" -Wait; Start-Sleep 3
 if (-not $p.HasExited) { "did not quit in 3 s"; Stop-Process -Id $p.Id -Force }
 Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+# the pictures in the log as well, for reading them back without the download
+foreach ($f in Get-ChildItem $Out -Include *.jpg, *.txt -Recurse) {
+  "@@begin $($f.Name)"
+  $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
+  for ($i = 0; $i -lt $b.Length; $i += 8000) { "@@" + $b.Substring($i, [Math]::Min(8000, $b.Length - $i)) }
+  "@@end"
+}
 exit 0
