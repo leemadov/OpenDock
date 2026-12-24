@@ -127,6 +127,8 @@ namespace Atlas
             double px = dpi * detail;
             dc.DrawImage(image, new Rect(dx - m / px, dy - m / px, w / px, h / px));
         }
+        // The picture is wider than the buttons, for their halo: only the buttons and the gaps between them take the pointer.
+        protected override HitTestResult HitTestCore(PointHitTestParameters p) { return At(p.HitPoint) == Light.None ? null : new PointHitTestResult(this, p.HitPoint); }
         protected override void OnDpiChanged(DpiScale before, DpiScale now) { base.OnDpiChanged(before, now); InvalidateVisual(); }
 
         void Pointer(MouseEventArgs e)

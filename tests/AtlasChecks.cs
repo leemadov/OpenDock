@@ -91,6 +91,9 @@ namespace OpenDock
                     Need((int)w.Row.At(new Point(x, 8.5)) == order[i], "button " + i + " answers for another one");
                     if (i > 0) Need(x > w.Row.LeftOf((Atlas.Light)order[i - 1]) + 8.5 + 17, "buttons overlap");
                 }
+                Need(VisualTreeHelper.HitTest(w.Row, new Point(w.Row.LeftOf((Atlas.Light)order[1]) + 8, 8)) != null, "a button doesn't take the pointer");
+                foreach (var beside in new[] { new Point(-8, 8), new Point(w.Row.DesiredSize.Width + 8, 8), new Point(20, 26) })
+                    Need(VisualTreeHelper.HitTest(w.Row, beside) == null, "the halo takes the pointer from the title bar");
                 Need(w.Row.At(new Point(-20, 8)) == Atlas.Light.None && w.Row.At(new Point(20, 40)) == Atlas.Light.None, "the row answers beside its buttons");
             }
             // one by one: a gray button that lights up is gray, then between, then exactly the colored one
