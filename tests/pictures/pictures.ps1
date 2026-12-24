@@ -104,10 +104,12 @@ if ($Scene -eq "buttons") {
   [T]::Go(904, 279); Start-Sleep -Milliseconds 200; [T]::Click(); Start-Sleep 2
   "click green: maximized = $([T]::IsZoomed($n))"
   [T]::Go(1700, 300); Start-Sleep 1; [T]::Go(1866, 41); Start-Sleep -Milliseconds 150; [T]::Click(); Start-Sleep 2; "click green again: maximized = $([T]::IsZoomed($n))"
-  [T]::ShowWindow($n, 3) | Out-Null; Start-Sleep 2
+  [T]::Go(1700, 300); [T]::ShowWindow($n, 3) | Out-Null; Start-Sleep 2
   [T]::Go(1700, 300); Start-Sleep 1; [T]::Go(1868, 42); Start-Sleep -Milliseconds 1500
   "resting on green, maximized: Move & Resize open = $([T]::Find('', 'Move & Resize') -ne 0)"
   Shoot "6-maximized"
+  $c = [T]::Find("", "Move & Resize"); [T]::Go(1700, 700); Start-Sleep -Milliseconds 400; [T]::Go(1868, 42); Start-Sleep -Milliseconds 720
+  "back on green while it is open: the same panel = $($c -ne 0 -and [T]::Find('', 'Move & Resize') -eq $c)"
   [T]::Click(); Start-Sleep 2; "click green with the panel open: maximized = $([T]::IsZoomed($n)), panel open = $([T]::Find('', 'Move & Resize') -ne 0)"
   [T]::Go(300, 900); [T]::Click(); Start-Sleep 1; [T]::ShowWindow($n, 9) | Out-Null; [T]::SetForegroundWindow($n) | Out-Null; Start-Sleep 3
   # hold, then pick the left half
