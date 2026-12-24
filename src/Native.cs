@@ -82,6 +82,12 @@ namespace OpenDock
             if (!t.Wait(timeout)) return IntPtr.Zero;
             d = copy; return res;
         }
+        // Is there a taskbar, and does it answer right now? (At sign-in GlassDock can be up before Explorer is.)
+        public static bool ShellReady()
+        {
+            IntPtr r, bar = FindWindow("Shell_TrayWnd", null);
+            return bar != IntPtr.Zero && SendMessageTimeout(bar, 0 /* WM_NULL */, IntPtr.Zero, IntPtr.Zero, 2 /* ABORTIFHUNG */, 200, out r) != IntPtr.Zero;
+        }
         public const uint ABM_NEW = 0, ABM_REMOVE = 1, ABM_QUERYPOS = 2, ABM_SETPOS = 3, ABM_GETSTATE = 4, ABM_WINDOWPOSCHANGED = 9, ABM_SETSTATE = 10;
         public const uint ABE_LEFT = 0, ABE_TOP = 1, ABE_RIGHT = 2, ABE_BOTTOM = 3;
         public const int ABN_POSCHANGED = 1, ABN_FULLSCREENAPP = 2;

@@ -225,9 +225,17 @@ namespace OpenDock
     }
 
     // Reserves screen space like the Windows taskbar does, so maximized windows stop at the menu bar / dock.
+    // Explorer hands that space out and may not be up yet, or be too busy to answer (at sign-in, above all). The bar
+    // then goes where it belongs from the screen's own size, and asks again until Explorer says yes.
     class AppBar
     {
         readonly IntPtr hwnd; readonly uint msg; readonly Func<Native.RECT> bounds; uint edge; bool registered; int thickness; bool placing;
+        bool wanted;    // space should be reserved, whether or not Explorer has agreed yet
+        bool unsure;    // an unanswered request may still have gone through, and Explorer refuses a second one: take it back first
+        int refusals; readonly DispatcherTimer again = new DispatcherTimer();
+        internal delegate IntPtr ShellCall(uint message, ref Native.APPBARDATA data);
+        internal static ShellCall Shell = (uint message, ref Native.APPBARDATA data) => Native.AppBar(message, ref data);   // (replaced in the checks)
+        internal static Func<bool> ShellReady = Native.ShellReady;
         public Action<bool> FullScreen;
         public Action<Native.RECT> Placed;
         public bool IsPlacing { get { return placing; } }
@@ -239,6 +247,7 @@ namespace OpenDock
             this.bounds = bounds ?? (() => DisplayLayout.Selected.Bounds);
             msg = Native.RegisterWindowMessage("OpenDockAppBar");
             HwndSource.FromHwnd(hwnd).AddHook(Hook);
+            again.Tick += delegate { Retry(); };
         }
 
         Native.APPBARDATA Data() { return new Native.APPBARDATA { cbSize = Marshal.SizeOf(typeof(Native.APPBARDATA)), hWnd = hwnd, uCallbackMessage = msg, uEdge = edge }; }
@@ -249,40 +258,64 @@ namespace OpenDock
             placing = true;
             try
             {
-                thickness = px;
+                thickness = px; wanted = true;
+                if (!registered) Register();
                 var d = Data();
-                if (!registered) { registered = Native.AppBar(Native.ABM_NEW, ref d) != IntPtr.Zero; }
-                if (!registered) { App.Log("Appbar registration failed"); return; }
                 d.rc = bounds();
-                Native.AppBar(Native.ABM_QUERYPOS, ref d);
+                if (registered) Shell(Native.ABM_QUERYPOS, ref d);
                 if (edge == Native.ABE_TOP) d.rc.Bottom = d.rc.Top + px;
                 else if (edge == Native.ABE_BOTTOM) d.rc.Top = d.rc.Bottom - px;
                 else if (edge == Native.ABE_LEFT) d.rc.Right = d.rc.Left + px;
                 else d.rc.Left = d.rc.Right - px;
-                Native.AppBar(Native.ABM_SETPOS, ref d);
+                if (registered) Shell(Native.ABM_SETPOS, ref d);
                 if (Placed != null) Placed(d.rc);
             }
             finally { placing = false; }
+        }
+
+        void Register()
+        {
+            var d = Data();
+            if (unsure) { Shell(Native.ABM_REMOVE, ref d); d = Data(); }
+            registered = Shell(Native.ABM_NEW, ref d) != IntPtr.Zero;
+            unsure = !registered;
+            again.Stop();
+            if (registered) { if (refusals > 0) App.Log("Appbar registered (failed before that: " + refusals + ")"); refusals = 0; return; }
+            if (refusals++ == 0) App.Log("Appbar registration failed; placed without Explorer, trying again");
+            again.Interval = TimeSpan.FromSeconds(Math.Min(30, 1 << Math.Min(refusals, 5)));   // 2, 4, 8... at most every 30 s: each try can hold the UI up for a moment
+            again.Start();
+        }
+
+        // Only bothers Explorer once it answers, so a hung one costs next to nothing.
+        internal void Retry()
+        {
+            if (!wanted || registered) { again.Stop(); return; }
+            if (!ShellReady()) return;
+            Register();
+            if (registered) Reserve(thickness);   // (still refused: it stays where it is)
         }
 
         public void SetEdge(uint value) { if (edge != value) { Remove(); edge = value; } }
 
         public void Remove()
         {
-            if (!registered) return;
-            registered = false;
+            wanted = false; again.Stop(); refusals = 0;
+            if (!registered && !unsure) return;
+            registered = unsure = false;
             var d = Data();
-            Native.AppBar(Native.ABM_REMOVE, ref d);
+            Shell(Native.ABM_REMOVE, ref d);
         }
 
-        public void Reregister() { if (registered) { registered = false; Reserve(thickness); } }
+        // Explorer has (re)started. Windows also says so when only the display scaling changed: the old registration is
+        // then still there, so it's taken back first.
+        public void Reregister() { if (wanted) { registered = false; unsure = true; Reserve(thickness); } }
 
         IntPtr Hook(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled)
         {
             if (m == 0x0047 /* WM_WINDOWPOSCHANGED */ && registered && !placing)
             {
                 var data = Data();
-                Native.AppBar(Native.ABM_WINDOWPOSCHANGED, ref data);
+                Shell(Native.ABM_WINDOWPOSCHANGED, ref data);
             }
             if (m == msg)
             {
@@ -589,8 +622,8 @@ namespace OpenDock
                 if (m == taskbarCreated) Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
                 {
                     if (Settings.HideTaskbar) Taskbar.Hide();
-                    if (MenuBar != null) MenuBar.Bar.Reregister();
-                    foreach (var dock in Docks) dock.Bar.Reregister();
+                    if (MenuBar != null && MenuBar.Bar != null) MenuBar.Bar.Reregister();   // (none while the menu bar is off)
+                    foreach (var dock in Docks) if (dock.Bar != null) dock.Bar.Reregister();
                 }), DispatcherPriority.Background);
                 return IntPtr.Zero;
             });
