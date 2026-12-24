@@ -1499,7 +1499,7 @@ namespace OpenDock
             double w = panel.ActualWidth, h = panel.ActualHeight, dpi = App.Dpi;
             // Liquid Glass: what's behind the panel (the window is still fully transparent here), bent at the rim
             var glass = Liquid.Card((int)((Left + panel.Margin.Left) * dpi), (int)((Top + panel.Margin.Top) * dpi), (int)(w * dpi), (int)(h * dpi), 14 * dpi, dpi);
-            if (glass != null) { if (Liquid.Own) { tintLayer.Background = Liquid.Veil(glass, !Theme.Dark, (Brush)Application.Current.Resources["MenuGlass"]); Liquid.Bare(tintLayer); } panel.Background = new ImageBrush(glass); Liquid.Ink(panel, Liquid.Brightness(glass)); }
+            if (glass != null) { if (Liquid.Own) { tintLayer.Background = Liquid.Veil(glass, !Theme.Dark, (Brush)Application.Current.Resources["MenuGlass"]); Liquid.Bare(tintLayer); } panel.Background = new ImageBrush(glass); Liquid.Ink(panel, Liquid.CardInk(glass)); }
             else { var shot = Icons.CaptureScreen((int)((Left + panel.Margin.Left) * dpi), (int)((Top + panel.Margin.Top) * dpi), (int)(w * dpi), (int)(h * dpi)); panel.Background = new ImageBrush(Icons.Blur(shot, (int)(w / 3), (int)(h / 3), 8)); }
             Activate();
             var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 };

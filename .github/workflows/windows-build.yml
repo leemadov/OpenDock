@@ -48,6 +48,7 @@ jobs:
           - { name: main-snow-clear-icons, theme: dark, scene: main, photo: gurudongmar-light, icons: 2 }
           - { name: main-black, theme: dark, scene: main, photo: flux-dark }
           - { name: buttons, theme: dark, scene: buttons, photo: stromboli-light }
+          - { name: buttons-before, theme: dark, scene: buttons, photo: stromboli-light, ref: fix/lights-and-corners }
           - { name: corners, theme: dark, scene: corners, photo: gyeongju-light }
           - { name: corners-smooth, theme: dark, scene: corners, photo: gyeongju-light, smooth: "True" }
           - { name: corners-main, theme: dark, scene: corners, photo: gyeongju-light, ref: main }

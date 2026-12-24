@@ -489,7 +489,7 @@ namespace OpenDock
                     double dpi = App.Dpi;
                     var p0 = card.PointToScreen(new Point(0, 0));
                     var glass = Liquid.Card((int)p0.X, (int)p0.Y, (int)(card.ActualWidth * dpi), (int)(card.ActualHeight * dpi), 16 * dpi, dpi);
-                    if (glass != null) { Liquid.Bare(card); card.Background = Liquid.Tinted(glass, !Theme.Dark, (Brush)Application.Current.Resources["MenuGlass"]); Liquid.Ink(card, Liquid.Brightness(glass)); }
+                    if (glass != null) { Liquid.Bare(card); card.Background = Liquid.Tinted(glass, !Theme.Dark, (Brush)Application.Current.Resources["MenuGlass"]); Liquid.Ink(card, Liquid.CardInk(glass)); }
                 }
                 catch (Exception ex) { App.Log(ex); }
                 Motion.Appear(card, new Point(0.5, 0));

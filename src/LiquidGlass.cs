@@ -149,8 +149,8 @@ namespace OpenDock
             if (outH < 1) outH = Math.Max(1, (int)Math.Round(r.Height));
             double scale = Math.Max(0.1, k) * outW / Math.Max(1, r.Width), points = Math.Max(0, radius) / Math.Max(0.1, k);
             var pane = new global::Atlas.GlassPane { Look = look, Dark = dark, Scale = scale, Radius = points, Blurred = sigma / Math.Max(0.1, k) };
-            bool overScene = look == global::Atlas.GlassLook.ControlCenter;
-            if (!rim || magnify > 0 || saturation > 0 || overScene)
+            bool overScene = look == global::Atlas.GlassLook.ControlCenter, card = look == global::Atlas.GlassLook.Regular;
+            if (!rim || magnify > 0 || saturation > 0 || overScene || card)
             {
                 var style = global::Atlas.GlassStyle.Of(look);
                 if (overScene)
@@ -160,6 +160,14 @@ namespace OpenDock
                     double bright = Smooth(0.10, 0.40, MeanOf(src, sw, sh, r));
                     style.Lift = style.DarkLift = (float)(0.05 + (style.Lift - 0.05) * bright);
                     style.Rim = style.DarkRim = (float)(0.66 + (style.Rim - 0.66) * bright);
+                }
+                if (card)
+                {
+                    // Cards and menus have the theme's text on them. Dark glass over a white window, and light glass over a black one, would come
+                    // out a flat middle gray: they stay clearly dark, or clearly light.
+                    double mean = MeanOf(src, sw, sh, r);
+                    style.DarkGain = (float)Math.Min(style.DarkGain, 0.225 / Math.Max(0.05, mean));
+                    style.Lift = (float)Math.Max(style.Lift, 0.68 - style.Gain * mean);
                 }
                 if (!rim) style.Rim = style.DarkRim = 0;
                 if (magnify > 0) style.Magnify = (float)magnify;
@@ -256,6 +264,9 @@ namespace OpenDock
             const double light = 0.51, dark = 0.445;   // the darkest gray black text reads on, the lightest one white text does
             return darkText ? (v >= light ? 0 : (light - v) / (1 - v)) : (v <= dark ? 0 : 1 - dark / v);
         }
+
+        // Text on a card in the theme's own color, whatever the glass (Ink's 0 is white, 1 is black).
+        public static double CardInk(BitmapSource glass) { return Own ? (Theme.Dark ? 0 : 1) : Brightness(glass); }
 
         // Glass with its tint, as a brush for the panel. `darkText`: what's written on it.
         public static Brush Tinted(BitmapSource glass, bool darkText, Brush old) { return Glass.Slice(glass, new Rect(0, 0, 1, 1), Veil(glass, darkText, old)); }
