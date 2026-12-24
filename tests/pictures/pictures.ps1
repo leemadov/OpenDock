@@ -123,6 +123,9 @@ if ($Scene -eq "buttons") {
   # pressed on red, let go elsewhere: nothing may happen
   [T]::Light(0); Start-Sleep -Milliseconds 200; [T]::Down(); Start-Sleep -Milliseconds 200; [T]::Go(930, 400); Start-Sleep -Milliseconds 200; [T]::Up(); Start-Sleep 1
   "red, let go elsewhere: window still there = $([T]::IsWindow($n))"
+  # pressed elsewhere, let go on red: nothing may happen
+  [T]::Go(600, 500); Start-Sleep -Milliseconds 300; [T]::Down(); Start-Sleep -Milliseconds 200; [T]::Light(0); Start-Sleep -Milliseconds 200; [T]::Up(); Start-Sleep 1
+  "pressed elsewhere, let go on red: window still there = $([T]::IsWindow($n))"
   [T]::Light(1); Start-Sleep -Milliseconds 200; [T]::Click(); Start-Sleep 2; "click yellow: minimized = $([T]::IsIconic($n))"
   [T]::ShowWindow($n, 9) | Out-Null; [T]::SetForegroundWindow($n) | Out-Null; Start-Sleep 3
   [T]::Light(0); Start-Sleep -Milliseconds 200; [T]::Click(); Start-Sleep 2; "click red: closed = $(-not [T]::IsWindow($n))"
