@@ -828,20 +828,24 @@ namespace OpenDock
         {
             if (cleaned) return;
             cleaned = true;
-            try
-            {
-                ColorProfiles.Stop();
-                FocusMode.Suspend();
-                StageManager.Shutdown();   // every window back where it was
-                TrafficLights.Shutdown();
-                WindowCorners.Restore();   // every window Windows draws again as it was
-                WindowsBanners.Restore();  // every app's Windows pop-up as it was
-                CustomDesktop.RestoreWindows();  // Windows' own desktop icons back
-                foreach (var dock in Docks) if (dock.Bar != null) dock.Bar.Remove();
-                if (MenuBar != null) MenuBar.Bar.Remove();
-                if (Settings.HideTaskbar) Taskbar.Release(); else Taskbar.Restore();
-            }
-            catch (Exception ex) { Log(ex); }
+            // the taskbar first: whatever happens to the rest, there's a way to reach your windows
+            PutBack("Taskbar", () => { if (Settings.HideTaskbar) Taskbar.Release(); else Taskbar.Restore(); });
+            PutBack("Color profile", ColorProfiles.Stop);
+            PutBack("Focus", FocusMode.Suspend);
+            PutBack("Stage Manager", StageManager.Shutdown);   // every window back where it was
+            PutBack("Traffic lights", TrafficLights.Shutdown);
+            PutBack("Window corners", WindowCorners.Restore);   // every window Windows draws again as it was
+            PutBack("Windows' pop-ups", WindowsBanners.Restore);  // every app's Windows pop-up as it was
+            PutBack("Desktop icons", CustomDesktop.RestoreWindows);  // Windows' own desktop icons back
+            foreach (var dock in Docks.ToList()) { var bar = dock.Bar; if (bar != null) PutBack("Dock space", bar.Remove); }
+            if (MenuBar != null && MenuBar.Bar != null) PutBack("Menu bar space", MenuBar.Bar.Remove);
+        }
+
+        // One thing that can't be put back mustn't keep the others from it. (After a crash, cleaning up can run on
+        // another thread than the windows', where closing one throws.)
+        internal static void PutBack(string what, Action undo)
+        {
+            try { undo(); } catch (Exception ex) { Log(what + " couldn't be put back: " + ex); }
         }
 
         public static void Log(object ex)

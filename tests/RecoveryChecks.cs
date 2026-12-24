@@ -24,12 +24,21 @@ namespace OpenDock
                 Settings.StorageDirectory=folder;
                 Notifications(key+"\\notifications");
                 Console.WriteLine("recovery: Windows' pop-ups only hidden while GlassDock can read them");
+                Cleanup();
+                Console.WriteLine("recovery: a failed cleanup step doesn't stop the next one");
             }
             finally
             {
                 Settings.StorageDirectory=storage; Directory.Delete(folder,true);
                 Registry.CurrentUser.DeleteSubKeyTree(Scratch,false);
             }
+        }
+
+        static void Cleanup()
+        {
+            bool next=false;
+            App.PutBack("fixture",()=> { throw new InvalidOperationException("Expected cleanup failure"); }); App.PutBack("next",()=>next=true);
+            Check(next&&File.ReadAllText(Settings.LogFile).Contains("fixture couldn't be put back"),"a failed cleanup step stopped the next one or wasn't logged");
         }
 
         static object Banner(string key,string app) { using(var k=Registry.CurrentUser.OpenSubKey(key+"\\"+app)) return k==null?null:k.GetValue("ShowBanner"); }
