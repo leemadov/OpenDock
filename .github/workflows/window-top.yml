@@ -1,0 +1,43 @@
+# The lights on the left and the covered title bar, on real Windows: builds, runs the checks, and takes pictures. Test branch only.
+name: Window top
+
+on:
+  push:
+    branches: ["feat/mac-window-top"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: call build.bat
+      - shell: cmd
+        run: call build.bat check
+
+  pictures:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { theme: light, mactop: "True", name: after-light }
+          - { theme: dark, mactop: "True", name: after-dark }
+          - { theme: light, mactop: "False", name: before-light }
+    name: pictures ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: call build.bat
+      - shell: powershell
+        run: tests\pictures\top.ps1 . out wallpapers\gyeongju-light.jpg ${{ matrix.theme }} ${{ matrix.mactop }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: top-${{ matrix.name }}
+          path: out

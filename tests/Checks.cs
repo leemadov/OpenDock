@@ -124,6 +124,7 @@ namespace OpenDock
             RenameChecks();
             CornerAndLightChecks.Run();
             AtlasChecks.Run();
+            WindowTopChecks.Run();
             if(args.Contains("--updater")) FeatureChecks.Handoff();
             if(args.Contains("--audit-ui")) AuditChecks.DesktopOnly();
             if (args.Contains("--ui") || args.Contains("--preview")) DesktopChecks.Run(args.Contains("--preview"));
