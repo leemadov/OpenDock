@@ -4,8 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security;
-using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
@@ -173,55 +171,6 @@ namespace OpenDock
         }
 
         public static void Apply() { Save(); if (Changed != null) Changed(); }
-
-        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        public static bool LaunchAtLogin
-        {
-            get { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && (k.GetValue("GlassDock") != null || k.GetValue("OpenDock") != null); }
-            set
-            {
-                using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
-                {
-                    k.DeleteValue("OpenDock", false);   // its name before GlassDock
-                    if (value) k.SetValue("GlassDock", "\"" + Assembly.GetExecutingAssembly().Location + "\"");
-                    else k.DeleteValue("GlassDock", false);
-                }
-                LogonTask(value);
-            }
-        }
-
-        // Windows holds back "Run" entries and starts them in batches minutes after sign-in when there are many
-        // startup apps. A per-user logon task starts OpenDock right away (no admin needed when it's defined for
-        // the current user only). The Run entry stays as a fallback; the second copy just exits (single instance).
-        public static void LogonTask(bool on)
-        {
-            try
-            {
-                string args;
-                if (on)
-                {
-                    string user = SecurityElement.Escape(System.Security.Principal.WindowsIdentity.GetCurrent().Name);
-                    string xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">"
-                        + "<RegistrationInfo><Description>Starts GlassDock as soon as you sign in.</Description></RegistrationInfo>"
-                        + "<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + user + "</UserId></LogonTrigger></Triggers>"
-                        + "<Principals><Principal id=\"Author\"><UserId>" + user + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>"
-                        + "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
-                        + "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>"
-                        + "<Actions Context=\"Author\"><Exec><Command>" + SecurityElement.Escape(Assembly.GetExecutingAssembly().Location) + "</Command></Exec></Actions></Task>";
-                    string file = Path.Combine(Path.GetTempPath(), "GlassDock-logon-task.xml");
-                    File.WriteAllText(file, xml, Encoding.Unicode);
-                    args = "/create /tn GlassDock /f /xml \"" + file + "\"";
-                }
-                else args = "/delete /tn GlassDock /f";
-                var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", args) { CreateNoWindow = true, UseShellExecute = false });
-                p.WaitForExit(10000);
-                if (on) try { File.Delete(Path.Combine(Path.GetTempPath(), "GlassDock-logon-task.xml")); } catch { }
-                // and the task from before the rename
-                var old = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", "/delete /tn OpenDock /f") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true });
-                old.WaitForExit(10000);
-            }
-            catch (Exception ex) { App.Log(ex); }
-        }
     }
 
     // Reserves screen space like the Windows taskbar does, so maximized windows stop at the menu bar / dock.
@@ -592,7 +541,7 @@ namespace OpenDock
             // watched from the start: a startup stuck on another program (a hung taskbar) gets a fresh copy too
             StartWatchdog(Dispatcher.CurrentDispatcher);
             Safe("Color profile", ColorProfiles.Apply);
-            if (Settings.LaunchAtLogin) System.Threading.Tasks.Task.Run(() => Settings.LaunchAtLogin = true);   // (also moves an OpenDock-era start to GlassDock)   // upgrade older "Run"-only installs; keeps the path current
+            if (LoginItem.Chosen) System.Threading.Tasks.Task.Run(new Action(LoginItem.Repair));
             // Hidden top-level window: receives hotkeys and the TaskbarCreated broadcast (Explorer restarts).
             msgWindow = new HwndSource(new HwndSourceParameters("OpenDockHost") { WindowStyle = unchecked((int)0x80000000), Width = 0, Height = 0 });
             uint taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");

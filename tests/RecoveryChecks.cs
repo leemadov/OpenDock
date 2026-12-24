@@ -28,6 +28,8 @@ namespace OpenDock
                 Console.WriteLine("recovery: a failed cleanup step doesn't stop the next one");
                 DockSpace();
                 Console.WriteLine("recovery: bars are placed and registered however late Explorer answers");
+                AtLogin(key+"\\login");
+                Console.WriteLine("recovery: opening at login reports what Windows really did");
             }
             finally
             {
@@ -97,6 +99,48 @@ namespace OpenDock
                 bar.Remove(); Check(explorer.Bars.Count==0,"a late answer left space reserved after quitting");
             }
             finally { AppBar.Shell=shell; AppBar.ShellReady=ready; window.Close(); }
+        }
+
+        // A made-up Task Scheduler: it holds the tasks and can refuse to add or remove them. Nothing real is changed.
+        static void AtLogin(string key)
+        {
+            string run=LoginItem.RunKey,approved=LoginItem.ApprovedKey; var real=LoginItem.Schtasks;
+            var tasks=new Dictionary<string,bool>(); bool refuse=false;   // name -> enabled
+            Func<string,object> entry=name=> { using(var k=Registry.CurrentUser.OpenSubKey(key+"\\Run")) return k==null?null:k.GetValue(name); };
+            Action<string,object,RegistryValueKind> write=(sub,value,kind)=> { using(var k=Registry.CurrentUser.CreateSubKey(key+"\\"+sub)) k.SetValue("GlassDock",value,kind); };
+            try
+            {
+                LoginItem.RunKey=key+"\\Run"; LoginItem.ApprovedKey=key+"\\Approved";
+                LoginItem.Schtasks=args=>
+                {
+                    var a=args.Split(' '); string name=a[2]; bool there=tasks.ContainsKey(name),change=a[0]!="/query";
+                    if(change&&refuse) return new LoginItem.Answer { Code=1,Text="ERROR: Access is denied.\r\n" };
+                    if(a[0]=="/create") { tasks[name]=true; return new LoginItem.Answer { Code=0,Text="SUCCESS" }; }
+                    if(!there) return new LoginItem.Answer { Code=1,Text="ERROR: The system cannot find the file specified." };
+                    string xml="<Triggers><Enabled>true</Enabled></Triggers><Settings><Enabled>"+(tasks[name]?"true":"false")+"</Enabled></Settings>";
+                    if(a[0]=="/delete") tasks.Remove(name);
+                    return new LoginItem.Answer { Code=0,Text=xml };
+                };
+                var s=LoginItem.Now(); Check(!s.On&&s.Problem==null&&!LoginItem.Chosen,"off wasn't shown as off");
+                s=LoginItem.Set(true); Check(s.On&&s.Problem==null&&tasks.ContainsKey("GlassDock")&&entry("GlassDock")!=null,"turning it on failed: "+s.Problem);
+                s=LoginItem.Set(false); Check(!s.On&&s.Problem==null&&tasks.Count==0&&entry("GlassDock")==null,"turning it off failed: "+s.Problem);
+
+                refuse=true; tasks["OpenDock"]=true; s=LoginItem.Set(true);
+                Check(s.On&&s.Problem!=null&&s.Problem.Contains("Access is denied"),"a refused sign-in task wasn't reported");
+                Check(tasks.ContainsKey("OpenDock"),"the old task was removed though the new one was refused");
+                Check(File.ReadAllText(Settings.LogFile).Contains("couldn't create the sign-in task"),"a refused sign-in task wasn't logged");
+                refuse=false; LoginItem.Repair(); s=LoginItem.Now(); Check(s.On&&s.Problem==null&&!tasks.ContainsKey("OpenDock"),"the next start didn't repair it");
+
+                tasks["GlassDock"]=false; s=LoginItem.Now(); Check(s.On&&s.Problem!=null,"a task that is turned off wasn't noticed");
+                write("Approved",new byte[] { 3,0,0,0 },RegistryValueKind.Binary); s=LoginItem.Now(); Check(!s.On&&s.Problem.Contains("Task Manager"),"off in Task Manager was shown as on");
+                tasks.Clear(); LoginItem.Repair(); s=LoginItem.Now(); Check(s.On,"the sign-in task wasn't put back");
+                using(var k=Registry.CurrentUser.OpenSubKey(key+"\\Approved")) Check(k.GetValue("GlassDock")!=null,"the repair at startup undid a choice made in Task Manager");
+                s=LoginItem.Set(true); using(var k=Registry.CurrentUser.OpenSubKey(key+"\\Approved")) Check(s.On&&s.Problem==null&&k.GetValue("GlassDock")==null,"turning it on left it off in Task Manager");
+                write("Approved",new byte[] { 2,0,0,0 },RegistryValueKind.Binary); tasks.Clear(); s=LoginItem.Now(); Check(s.On,"on in Task Manager was read as off");
+
+                tasks["GlassDock"]=true; refuse=true; s=LoginItem.Set(false); Check(s.On&&s.Problem!=null,"a task that couldn't be removed was shown as off");
+            }
+            finally { LoginItem.RunKey=run; LoginItem.ApprovedKey=approved; LoginItem.Schtasks=real; }
         }
 
         static object Banner(string key,string app) { using(var k=Registry.CurrentUser.OpenSubKey(key+"\\"+app)) return k==null?null:k.GetValue("ShowBanner"); }
