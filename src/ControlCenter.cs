@@ -22,14 +22,15 @@ namespace OpenDock
     {
         static Dispatcher ui;
 
-        public static void Then<T>(global::Windows.Foundation.IAsyncOperation<T> op, Action<T> done)
+        // `failed` (optional) runs instead when Windows refuses or the result can't be read.
+        public static void Then<T>(global::Windows.Foundation.IAsyncOperation<T> op, Action<T> done, Action failed = null)
         {
             if (ui == null) ui = Dispatcher.CurrentDispatcher;
             op.Completed = (o, status) =>
             {
-                if (status != global::Windows.Foundation.AsyncStatus.Completed) return;
+                if (status != global::Windows.Foundation.AsyncStatus.Completed) { if (failed != null) Post(failed); return; }
                 T result;
-                try { result = o.GetResults(); } catch { return; }
+                try { result = o.GetResults(); } catch { if (failed != null) Post(failed); return; }
                 Post(() => done(result));
             };
         }

@@ -119,6 +119,7 @@ namespace OpenDock
             AuditChecks.Run();
             FollowupChecks.Run();
             MacOS27Checks.Run();
+            RecoveryChecks.Run();
             LayoutChecks();
             RenameChecks();
             CornerAndLightChecks.Run();

@@ -12,12 +12,38 @@ namespace OpenDock
     // notification still arrives (it's in Windows' notification history and GlassDock reads it from there), only the
     // second pop-up goes. Each app's earlier setting is written down (hidden-banners.txt) and put back when the
     // option is turned off, when GlassDock quits, and -- if it ever stopped without doing that -- at the next start.
+    // Nothing is switched off until GlassDock has really read Windows' notifications, and it all comes back as soon as it
+    // can't any more (access denied in Windows Settings, say): otherwise there would be no pop-up from either side.
     static class WindowsBanners
     {
-        const string Root = @"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
+        internal static string Root = @"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
         static readonly Dictionary<string, string> changed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // app -> its ShowBanner before ("" = not set)
         static string Record { get { return Path.Combine(Settings.DataDir, "hidden-banners.txt"); } }
-        static bool Wanted { get { return Settings.Banners && Settings.HideWindowsPopups; } }
+        static bool Wanted { get { return Settings.Banners && Settings.HideWindowsPopups && CanRead; } }
+
+        // How GlassDock's reads of Windows' notifications are going (Notify reports each one).
+        public static bool CanRead { get; private set; }
+        static int misses;
+        static bool told;   // logged once per spell, not at every read
+
+        public static void ReadWorked()
+        {
+            misses = 0; told = false;
+            if (CanRead) return;
+            CanRead = true;
+            Sync();
+        }
+        public static void ReadDenied() { Lost("GlassDock has no access to them (Windows Settings > Privacy > Notifications)"); }
+        // One slow or failed read is nothing; three in a row and Windows shows its own pop-ups again.
+        public static void ReadFailed(string why) { if (++misses >= 3) Lost(why); }
+
+        static void Lost(string why)
+        {
+            if (!told) { told = true; App.Log("Windows' notifications can't be read, so its own pop-ups stay on: " + why); }
+            if (!CanRead) return;
+            CanRead = false;
+            Sync();
+        }
 
         public static void Start()
         {
@@ -28,6 +54,7 @@ namespace OpenDock
 
         public static void Sync()
         {
+            if (!Settings.Banners) CanRead = false;   // (Notify doesn't read while banners are off: it has to prove itself again)
             try { if (Wanted) HideAll(); else Restore(); }
             catch (Exception ex) { App.Log(ex); }
         }
@@ -76,6 +103,9 @@ namespace OpenDock
             changed.Clear();
             try { if (File.Exists(Record)) File.Delete(Record); } catch { }
         }
+
+        // After a GlassDock that stopped without putting them back.
+        public static void Recover() { Load(); Restore(); }
 
         static void Save()
         {

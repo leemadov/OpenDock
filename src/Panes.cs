@@ -49,11 +49,12 @@ namespace OpenDock
         static void OffUi(Action a) { Task.Run(a); }
 
         // A switch that changes a system setting (not an OpenDock one).
-        static void Toggle(Panel p, string label, bool value, Action<bool> set)
+        static CheckBox Toggle(Panel p, string label, bool value, Action<bool> set)
         {
             var cb = new CheckBox { Content = Text(label, 13, "Fg"), IsChecked = value, Style = (Style)Application.Current.Resources["Switch"], Cursor = Cursors.Hand };
             cb.Click += delegate { set(cb.IsChecked == true); };
             Row(p, cb);
+            return cb;
         }
 
         // A slider that applies its value after you stop moving it for a moment (some settings are slow to write).
@@ -703,7 +704,22 @@ namespace OpenDock
         void LoginItems(StackPanel body)
         {
             var g = Group(body);
-            Toggle(g, "Open GlassDock at login", Settings.LaunchAtLogin, v => Settings.LaunchAtLogin = v);
+            // Shows what Windows will really do at the next sign-in, and what's in the way if it won't.
+            CheckBox sw = null; bool touched = false;
+            var problem = new StackPanel();
+            Action<LoginItem.State> show = s =>
+            {
+                sw.IsChecked = s.On; sw.IsEnabled = true;
+                problem.Children.Clear();
+                if (s.Problem != null) Note(problem, s.Problem);
+            };
+            sw = Toggle(g, "Open GlassDock at login", LoginItem.Chosen, v =>
+            {
+                touched = true; sw.IsEnabled = false;
+                Task.Run(() => LoginItem.Set(v)).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => show(t.Result))));
+            });
+            body.Children.Add(problem);
+            if (!indexing) Task.Run(() => LoginItem.Now()).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => { if (!touched) show(t.Result); })));
             Load(body, Sys.StartupItems, (items, slot) =>
             {
                 if (items.Count == 0) return;

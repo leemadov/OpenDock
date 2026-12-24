@@ -10,6 +10,7 @@ Run `build.bat check` for app-filtering and colour-profile regressions plus:
 - Update version/channel/asset validation, SHA-256 mismatch rejection and bounded custom icon normalization.
 - Rounded corners and traffic lights over other apps' windows: the curve is the same in all four corners, which windows are cut and which are left alone, apps that take their shape back, a stuck app not holding up the others, buttons that moved, and which pictures of a title bar are believed.
 - Audit regressions for copy-only drag effects, recursive transfers, failed-save rollback, corrupt-workspace recovery, wallpaper identity/deletion boundaries, repeated preference loads, backup chronology, numeric preview versions, concurrent scene edits and bounded helper output reads. See [Bug audit](BUG_AUDIT.md).
+- Recovery (`RecoveryChecks.cs`), against a scratch registry key: Windows' own pop-ups are hidden only while GlassDock can read notifications, and come back when it can't, or when GlassDock was killed; a failed cleanup step doesn't stop the next one; the Dock and menu bar are placed and registered when Explorer is missing, late or restarted (with a made-up Explorer); opening at login reports a refused, missing or switched-off start (with a made-up Task Scheduler).
 
 `build.bat check --audit-ui` runs the focused Finder/tab/icon regressions; `build.bat check --updater` runs only the isolated update handoff after self-checks. All checks isolate their settings, logs and workspace storage in a temporary directory.
 

@@ -96,6 +96,7 @@ Plain WPF written in code, one file per feature, in `src/`:
 | `Glass.cs`, `Outside.cs` | frosted glass for windows and menus; closing menus when you click outside |
 | `Shell.cs` | icons (via `IShellItemImageFactory`, or the 256px logo inside a Store app's package), installed apps, open windows, wallpaper |
 | `App.cs` | startup, settings, taskbar hiding, reserved screen space, hotkey, window events |
+| `LoginItem.cs` | opening at login: the sign-in task, the Run entry, and what Windows really does with them |
 | `Theme.cs`, `Art.cs` | light/dark palette and control templates, built-in vector icons |
 | `Native.cs` | Win32 interop |
 

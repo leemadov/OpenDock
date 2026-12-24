@@ -230,7 +230,7 @@ namespace OpenDock
             catch { }
         }
 
-        static void Recover()
+        public static void Recover()
         {
             try
             {
