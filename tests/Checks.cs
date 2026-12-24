@@ -120,6 +120,7 @@ namespace OpenDock
             MacOS27Checks.Run();
             LayoutChecks();
             RenameChecks();
+            CornerAndLightChecks.Run();
             if(args.Contains("--updater")) FeatureChecks.Handoff();
             if(args.Contains("--audit-ui")) AuditChecks.DesktopOnly();
             if (args.Contains("--ui") || args.Contains("--preview")) DesktopChecks.Run(args.Contains("--preview"));

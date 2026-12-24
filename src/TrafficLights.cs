@@ -88,7 +88,6 @@ namespace OpenDock
         // lights already), not full-screen ones (games, videos), not ones running as administrator (Windows wouldn't
         // let the lights press their buttons).
         // An ordinary app window GlassDock may restyle (the rules the lights use), for the window corners too.
-        internal static bool Candidate(IntPtr h) { return Wanted(h); }
         internal static uint DpiOf(IntPtr h) { return GetDpiForWindow(h); }
 
         static bool Wanted(IntPtr h) { return Native.IsWindow(h) && !Resting(h) && Ordinary(h) && !FullScreen(h); }

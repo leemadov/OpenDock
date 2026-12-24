@@ -70,7 +70,7 @@ namespace OpenDock
         }
 
         // Every window that isn't maximized gets the chosen corner. The window is clipped to a rounded region of the chosen radius (Settings > Desktop & Dock).
-        string roundKey = "";
+        string roundKey = ""; int roundTries;
 
         static void DwmOutline(IntPtr h, bool custom)
         {
@@ -94,11 +94,17 @@ namespace OpenDock
                 int d = (int)Math.Round(2 * radius * k);
                 // only when something changed: setting a region sends the window a resize message of its own
                 string key = (wr.Right - wr.Left) + "x" + (wr.Bottom - wr.Top) + "/" + (fr.Left - wr.Left) + "," + (fr.Top - wr.Top) + "/" + d;
-                if (key == roundKey) return;
+                if (key == roundKey)
+                {
+                    // WPF can drop the shape without the size changing (a theme change): then it's put back, unless it keeps happening
+                    if (WindowCorners.HasOurShape(h, fr.Right - fr.Left, fr.Bottom - fr.Top)) { roundTries = 0; return; }
+                    if (++roundTries > 5) return;
+                }
+                else roundTries = 0;
                 roundKey = key;
                 DwmOutline(h, true);   // Windows' own 8 px rounding and outline would show as a fringe outside the new curve
-                var rgn = Native.CreateRoundRectRgn(fr.Left - wr.Left, fr.Top - wr.Top, fr.Right - wr.Left + 1, fr.Bottom - wr.Top + 1, d, d);
-                if (Native.SetWindowRgn(h, rgn, true) == 0) { }
+                var rgn = CornerShape.Region(fr.Left - wr.Left, fr.Top - wr.Top, fr.Right - wr.Left, fr.Bottom - wr.Top, d / 2.0, 0.5);
+                if (rgn != IntPtr.Zero && Native.SetWindowRgn(h, rgn, true) == 0) Native.DeleteObject(rgn);
             }
             catch (Exception ex) { App.Log(ex); }
         }

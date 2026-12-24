@@ -8,6 +8,7 @@ Run `build.bat check` for app-filtering and colour-profile regressions plus:
 - File and directory renames, case-only renames, invalid/reserved names, destination collisions and preservation of file contents.
 - Workspace persistence and malformed nested data, Shelf deduplication/drag payloads/source-file preservation, independent monitor pins, theme storage, scene bounds and desktop-command matching.
 - Update version/channel/asset validation, SHA-256 mismatch rejection and bounded custom icon normalization.
+- Rounded corners and traffic lights over other apps' windows: the curve is the same in all four corners, which windows are cut and which are left alone, apps that take their shape back, a stuck app not holding up the others, buttons that moved, and which pictures of a title bar are believed.
 - Audit regressions for copy-only drag effects, recursive transfers, failed-save rollback, corrupt-workspace recovery, wallpaper identity/deletion boundaries, repeated preference loads, backup chronology, numeric preview versions, concurrent scene edits and bounded helper output reads. See [Bug audit](BUG_AUDIT.md).
 
 `build.bat check --audit-ui` runs the focused Finder/tab/icon regressions; `build.bat check --updater` runs only the isolated update handoff after self-checks. All checks isolate their settings, logs and workspace storage in a temporary directory.
