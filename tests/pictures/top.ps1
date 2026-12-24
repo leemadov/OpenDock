@@ -68,6 +68,11 @@ if ($m -ne 0) { [T]::SetForegroundWindow($m) | Out-Null }
 [U]::Dump(); Copy-Item "$data\lights.txt" "$Out\lights.txt" -ErrorAction SilentlyContinue; Get-Content "$data\lights.txt" -ErrorAction SilentlyContinue
 foreach ($q in @("mail", $m), @("notepad", $n), @("regedit", $r), @("explorer", $e), @("edge", $c)) { "$($q[0]) $($q[1]): $([U]::Say($q[1]))" }
 
+# resizing by the edges, with and without the cover
+foreach ($edge in 1, 2, 4) {
+  $a = [U]::Frame($m); [U]::Drag($a.Rt - $edge, $a.T + 250, 50, 0); $b = [U]::Frame($m); "CHECK {0} resize by the right edge, {1} px in  [{2}]" -f $(if (($b.Rt - $a.Rt) -gt 30) { "ok " } else { "BAD" }), $edge, [U]::Say($m)
+  [T]::MoveWindow($m, 80, 120, 860, 480, $true) | Out-Null; Start-Sleep 1
+}
 if ($MacTop -eq "True" -and $m -ne 0) {
   function Step($what, $ok) { "CHECK {0} {1}  [{2}]" -f $(if ($ok) { "ok " } else { "BAD" }), $what, [U]::Say($m) }
   $a = [U]::Frame($m); [U]::Drag($a.Rt - 60, $a.T + 15, 70, 30); $b = [U]::Frame($m)
@@ -93,11 +98,10 @@ if ($MacTop -eq "True" -and $m -ne 0) {
   # out of the Dock's picture and back: the corners and the bar right after
   [T]::ShowWindow($m, 6) | Out-Null; Start-Sleep 2; [T]::ShowWindow($m, 9) | Out-Null; Start-Sleep 2; [T]::SetForegroundWindow($m) | Out-Null; Start-Sleep 2; [T]::Lift(); [T]::Shot("$Out\7-back-from-minimized.png"); Start-Sleep 9
   $before = [U]::Say($m); [U]::Dump(); Get-Content "$data\lights.txt" | Select-String "^$m "
-  # quitting as usual, and starting again after a kill: every window's frame drawn by Windows again
-  # GlassDock gone without a goodbye: every window as Windows draws it
+  # GlassDock gone without a goodbye, started again, and quit: every window as Windows draws it
   if ($p.HasExited) { "GLASSDOCK EXITED EARLY: $($p.ExitCode)" }
   Get-Process GlassDock -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 4; [T]::Shot("$Out\6-glassdock-killed.png")
-  $p = Start-Process "$App\bin\GlassDock.exe" -PassThru; Start-Sleep 9; "restarted: $([U]::Say($m)) / $([U]::Say($n))"
+  $p = Start-Process "$App\bin\GlassDock.exe" -PassThru; Start-Sleep 14; "restarted: $([U]::Say($m)) / $([U]::Say($n))"
   Start-Process "$App\bin\GlassDock.exe" "--quit" -Wait; Start-Sleep 5; "after quitting: mail $([U]::Say($m)) / notepad $([U]::Say($n)) / regedit $([U]::Say($r))"; [T]::Shot("$Out\8-after-quitting.png")
   "after the kill: $([U]::Say($m)) (before: $before)"
 }
