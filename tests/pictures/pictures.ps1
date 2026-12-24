@@ -41,6 +41,11 @@ public static class T {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
   [StructLayout(LayoutKind.Sequential)] struct R { public int L, T, Rt, B; }
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+  // the middle of a window button: 0 red, 1 yellow, 2 green. The row lies on the right in the order yellow, green, red, or on the
+  // left as on a Mac, where GlassDock's window is as wide as the title bar
+  public static void Light(int which) { R r; GetWindowRect(Find("", "GlassDock Traffic Lights"), out r); bool left = r.Rt - r.L > 300;
+    Go(left ? r.L + 19 + 23 * which : r.Rt - (which == 0 ? 23 : which == 1 ? 79 : 51), (r.T + r.B) / 2); }
+  public static void Tile(IntPtr panel) { R r; GetWindowRect(panel, out r); Go(r.L + 60, r.T + 80); }   // "left half" in Move & Resize
   public static void Aware() { SetProcessDPIAware(); }
   public static void Wall(string p) { SystemParametersInfo(20, 0, p, 3); }
   public static void Key(byte vk, bool up) { keybd_event(vk, 0, up ? 2u : 0u, IntPtr.Zero); }
@@ -93,33 +98,34 @@ if ($Scene -eq "main") {
 }
 if ($Scene -eq "buttons") {
   Notes
-  # yellow 874, green 902, red 930 at y 276
-  [T]::Go(600, 500); Start-Sleep 1; [T]::Go(904, 278); Start-Sleep -Milliseconds 300; [T]::Down(); Start-Sleep -Milliseconds 900
+  [T]::Go(600, 500); Start-Sleep 1; [T]::Light(2); Start-Sleep -Milliseconds 300; [T]::Down(); Start-Sleep -Milliseconds 900
   $c = [T]::Find("", "Move & Resize"); "hold green: Move & Resize open = $($c -ne 0)"
   [T]::Up(); Start-Sleep 1
   "after letting go: still open = $([T]::Find('', 'Move & Resize') -ne 0), maximized = $([T]::IsZoomed($n))"
   Shoot "5-hold-green"; Wait-Glass
   [T]::Go(300, 900); [T]::Click(); Start-Sleep 1; [T]::SetForegroundWindow($n) | Out-Null; Start-Sleep 1
   "clicked away: open = $([T]::Find('', 'Move & Resize') -ne 0)"
-  [T]::Go(904, 279); Start-Sleep -Milliseconds 200; [T]::Click(); Start-Sleep 2
+  [T]::Light(2); Start-Sleep -Milliseconds 200; [T]::Click(); Start-Sleep 2
   "click green: maximized = $([T]::IsZoomed($n))"
-  [T]::Go(1700, 300); Start-Sleep 1; [T]::Go(1866, 41); Start-Sleep -Milliseconds 150; [T]::Click(); Start-Sleep 2; "click green again: maximized = $([T]::IsZoomed($n))"
-  [T]::ShowWindow($n, 3) | Out-Null; Start-Sleep 2
-  [T]::Go(1700, 300); Start-Sleep 1; [T]::Go(1868, 42); Start-Sleep -Milliseconds 1500
+  [T]::Go(1000, 500); Start-Sleep 1; [T]::Light(2); Start-Sleep -Milliseconds 150; [T]::Click(); Start-Sleep 2; "click green again: maximized = $([T]::IsZoomed($n))"
+  [T]::Go(1000, 500); [T]::ShowWindow($n, 3) | Out-Null; Start-Sleep 2
+  [T]::Go(1000, 500); Start-Sleep 1; [T]::Light(2); Start-Sleep -Milliseconds 1500
   "resting on green, maximized: Move & Resize open = $([T]::Find('', 'Move & Resize') -ne 0)"
   Shoot "6-maximized"
+  $c = [T]::Find("", "Move & Resize"); [T]::Go(1000, 500); Start-Sleep -Milliseconds 400; [T]::Light(2); Start-Sleep -Milliseconds 720
+  "back on green while it is open: the same panel = $($c -ne 0 -and [T]::Find('', 'Move & Resize') -eq $c)"
   [T]::Click(); Start-Sleep 2; "click green with the panel open: maximized = $([T]::IsZoomed($n)), panel open = $([T]::Find('', 'Move & Resize') -ne 0)"
   [T]::Go(300, 900); [T]::Click(); Start-Sleep 1; [T]::ShowWindow($n, 9) | Out-Null; [T]::SetForegroundWindow($n) | Out-Null; Start-Sleep 3
   # hold, then pick the left half
-  [T]::Go(903, 278); Start-Sleep -Milliseconds 100; [T]::Down(); Start-Sleep -Milliseconds 800; [T]::Up(); Start-Sleep 1
-  [T]::Go(943, 370); Start-Sleep -Milliseconds 300; [T]::Click(); Start-Sleep 2; "hold green, left half: $([T]::Shape($n))"
+  [T]::Light(2); Start-Sleep -Milliseconds 100; [T]::Down(); Start-Sleep -Milliseconds 800; [T]::Up(); Start-Sleep 1
+  $c = [T]::Find('', 'Move & Resize'); [T]::Tile($c); Start-Sleep -Milliseconds 300; [T]::Click(); Start-Sleep 2; "hold green, left half: $([T]::Shape($n))"
   [T]::MoveWindow($n, 200, 260, 760, 520, $true) | Out-Null; [T]::SetForegroundWindow($n) | Out-Null; Start-Sleep 3
   # pressed on red, let go elsewhere: nothing may happen
-  [T]::Go(930, 277); Start-Sleep -Milliseconds 200; [T]::Down(); Start-Sleep -Milliseconds 200; [T]::Go(930, 400); Start-Sleep -Milliseconds 200; [T]::Up(); Start-Sleep 1
+  [T]::Light(0); Start-Sleep -Milliseconds 200; [T]::Down(); Start-Sleep -Milliseconds 200; [T]::Go(930, 400); Start-Sleep -Milliseconds 200; [T]::Up(); Start-Sleep 1
   "red, let go elsewhere: window still there = $([T]::IsWindow($n))"
-  [T]::Go(876, 277); Start-Sleep -Milliseconds 200; [T]::Click(); Start-Sleep 2; "click yellow: minimized = $([T]::IsIconic($n))"
+  [T]::Light(1); Start-Sleep -Milliseconds 200; [T]::Click(); Start-Sleep 2; "click yellow: minimized = $([T]::IsIconic($n))"
   [T]::ShowWindow($n, 9) | Out-Null; [T]::SetForegroundWindow($n) | Out-Null; Start-Sleep 3
-  [T]::Go(931, 277); Start-Sleep -Milliseconds 200; [T]::Click(); Start-Sleep 2; "click red: closed = $(-not [T]::IsWindow($n))"
+  [T]::Light(0); Start-Sleep -Milliseconds 200; [T]::Click(); Start-Sleep 2; "click red: closed = $(-not [T]::IsWindow($n))"
 }
 if ($Scene -eq "panels") {
   [T]::Go(590, 1045); Start-Sleep 1; [T]::Click(); Start-Sleep 5; [T]::Go(960, 700); Start-Sleep 2

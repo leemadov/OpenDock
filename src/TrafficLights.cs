@@ -471,6 +471,9 @@ namespace OpenDock
         public static void Show(IntPtr target, Point screenDip)
         {
             if (target == IntPtr.Zero || !Native.IsWindow(target)) return;
+            // already open for this window, and the pointer came back to the green light: closing and opening it again flickers,
+            // and a click in that moment is lost
+            if (open != null && open.target == target && open.IsVisible) return;
             if (open != null) open.Close();
             open = new TileChooser(target);
             open.Left = screenDip.X - 12; open.Top = screenDip.Y + 6;
