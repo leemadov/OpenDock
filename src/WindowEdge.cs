@@ -83,6 +83,39 @@ namespace OpenDock
         }
     }
 
+    // A window that's only a picture: it lets every click through, never takes the focus and isn't in the taskbar.
+    static class Layered
+    {
+        [StructLayout(LayoutKind.Sequential)] struct BLEND { public byte Op, Flags, Alpha, Format; }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowEx(int ex, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr p);
+        [DllImport("user32.dll")] public static extern bool DestroyWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref Native.POINT at, ref Native.SIZE size, IntPtr src, ref Native.POINT from, uint key, ref BLEND blend, uint flags);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Native.BITMAPINFOHEADER info, uint usage, out IntPtr bits, IntPtr section, uint offset);
+
+        public static IntPtr Create(string name)
+        {
+            return ScreenMap.Real(() => CreateWindowEx(0x80000 /* LAYERED */ | 0x20 /* TRANSPARENT */ | 0x80 /* TOOLWINDOW */ | 0x8000000 /* NOACTIVATE */, "Static", name, 0x80000000 /* WS_POPUP */, 0, 0, 1, 1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero));
+        }
+
+        // Its picture and place (premultiplied BGRA, the displays' real pixels).
+        public static void Put(IntPtr h, int x, int y, int w, int v, byte[] px)
+        {
+            IntPtr screen = Native.GetDC(IntPtr.Zero), dc = Native.CreateCompatibleDC(screen), bits;
+            var info = new Native.BITMAPINFOHEADER { biSize = 40, biWidth = w, biHeight = -v, biPlanes = 1, biBitCount = 32 };
+            IntPtr bmp = CreateDIBSection(screen, ref info, 0, out bits, IntPtr.Zero, 0), old = IntPtr.Zero;
+            try
+            {
+                if (bmp == IntPtr.Zero) return;
+                Marshal.Copy(px, 0, bits, px.Length);
+                old = Native.SelectObject(dc, bmp);
+                var at = new Native.POINT { X = x, Y = y }; var from = new Native.POINT(); var size = new Native.SIZE(w, v);
+                var blend = new BLEND { Alpha = 255, Format = 1 /* AC_SRC_ALPHA */ };
+                ScreenMap.Real(() => UpdateLayeredWindow(h, screen, ref at, ref size, dc, ref from, 0, ref blend, 2 /* ULW_ALPHA */));
+            }
+            finally { if (old != IntPtr.Zero) Native.SelectObject(dc, old); if (bmp != IntPtr.Zero) Native.DeleteObject(bmp); Native.DeleteDC(dc); Native.ReleaseDC(IntPtr.Zero, screen); }
+        }
+    }
+
     static class WindowEdge
     {
         class Ring { public IntPtr[] Strips = new IntPtr[4]; public Native.RECT[] At; public int W, H, X, Y; public double Radius, K; public int[] Bodies; public bool Shown, Sampled; public DateTime Settled; }
@@ -91,11 +124,6 @@ namespace OpenDock
         static Native.WinEventProc onStack;
         static DispatcherTimer look;
 
-        [StructLayout(LayoutKind.Sequential)] struct BLEND { public byte Op, Flags, Alpha, Format; }
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowEx(int ex, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr p);
-        [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr h);
-        [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref Native.POINT at, ref Native.SIZE size, IntPtr src, ref Native.POINT from, uint key, ref BLEND blend, uint flags);
-        [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Native.BITMAPINFOHEADER info, uint usage, out IntPtr bits, IntPtr section, uint offset);
         [DllImport("user32.dll")] static extern IntPtr BeginDeferWindowPos(int n);
         [DllImport("user32.dll")] static extern IntPtr DeferWindowPos(IntPtr info, IntPtr h, IntPtr after, int x, int y, int w, int v, uint flags);
         [DllImport("user32.dll")] static extern bool EndDeferWindowPos(IntPtr info);
@@ -110,7 +138,7 @@ namespace OpenDock
             {
                 rings[target] = ring = new Ring { Bodies = Guess(target) };
                 for (int i = 0; i < 4; i++)
-                    ring.Strips[i] = ScreenMap.Real(() => CreateWindowEx(0x80000 /* LAYERED */ | 0x20 /* TRANSPARENT */ | 0x80 /* TOOLWINDOW */ | 0x8000000 /* NOACTIVATE */, "Static", "GlassDock Window Edge", 0x80000000 /* WS_POPUP */, 0, 0, 1, 1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero));
+                    ring.Strips[i] = Layered.Create("GlassDock Window Edge");
             }
             ring.W = frame.Right - frame.Left; ring.H = frame.Bottom - frame.Top; ring.Radius = radius;
             uint dpi = TrafficLights.DpiOf(target); ring.K = (dpi == 0 ? 96 : dpi) / 96.0;
@@ -133,7 +161,7 @@ namespace OpenDock
         {
             Ring ring; if (!rings.TryGetValue(target, out ring)) return;
             rings.Remove(target);
-            foreach (var s in ring.Strips) if (s != IntPtr.Zero) DestroyWindow(s);
+            foreach (var s in ring.Strips) if (s != IntPtr.Zero) Layered.DestroyWindow(s);
         }
 
         static void Start()
@@ -189,19 +217,7 @@ namespace OpenDock
                 int w = s.Right - s.Left, h = s.Bottom - s.Top;
                 if (w <= 0 || h <= 0) continue;
                 var px = EdgeArt.Paint(s, ring.W, ring.H, ring.Radius, ring.K, ring.Bodies);
-                IntPtr screen = Native.GetDC(IntPtr.Zero), dc = Native.CreateCompatibleDC(screen), bits;
-                var info = new Native.BITMAPINFOHEADER { biSize = 40, biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
-                IntPtr bmp = CreateDIBSection(screen, ref info, 0, out bits, IntPtr.Zero, 0), old = IntPtr.Zero;
-                try
-                {
-                    if (bmp == IntPtr.Zero) continue;
-                    Marshal.Copy(px, 0, bits, px.Length);
-                    old = Native.SelectObject(dc, bmp);
-                    var at = new Native.POINT { X = x + s.Left, Y = y + s.Top }; var from = new Native.POINT(); var size = new Native.SIZE(w, h);
-                    var blend = new BLEND { Alpha = 255, Format = 1 /* AC_SRC_ALPHA */ };
-                    ScreenMap.Real(() => UpdateLayeredWindow(ring.Strips[i], screen, ref at, ref size, dc, ref from, 0, ref blend, 2 /* ULW_ALPHA */));
-                }
-                finally { if (old != IntPtr.Zero) Native.SelectObject(dc, old); if (bmp != IntPtr.Zero) Native.DeleteObject(bmp); Native.DeleteDC(dc); Native.ReleaseDC(IntPtr.Zero, screen); }
+                Layered.Put(ring.Strips[i], x + s.Left, y + s.Top, w, h, px);
             }
         }
 
@@ -225,6 +241,8 @@ namespace OpenDock
             for (int i = 0; i < 4; i++)
             {
                 int x = i % 2 == 0 ? f.Left + n : f.Right - 1 - n, y = i < 2 ? f.Top + n : f.Bottom - 1 - n;
+                var top = i < 2 ? TrafficLights.TopColour(front, i == 1) : null;
+                if (top != null) { found[i] = top.Value; continue; }
                 if (Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = x, Y = y }), 2) != front) continue;   // something is over it
                 BitmapSource dot = Icons.CaptureScreen(x, y, 1, 1);
                 dot.CopyPixels(px, 4, 0); found[i] = px[2] << 16 | px[1] << 8 | px[0];
