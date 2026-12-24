@@ -70,7 +70,8 @@ foreach ($q in @("mail", $m), @("notepad", $n), @("regedit", $r), @("explorer", 
 
 # resizing by the edges, with and without the cover
 foreach ($edge in 1, 2, 4) {
-  $a = [U]::Frame($m); [U]::Drag($a.Rt - $edge, $a.T + 250, 50, 0); $b = [U]::Frame($m); "CHECK {0} resize by the right edge, {1} px in  [{2}]" -f $(if (($b.Rt - $a.Rt) -gt 30) { "ok " } else { "BAD" }), $edge, [U]::Say($m)
+  # (the window is 80 + 860 wide, 7 of it the invisible border)
+  $a = [U]::Frame($m); [U]::Drag(933 - $edge, 370, 50, 0); $b = [U]::Frame($m); "RESIZE by the right edge, {0} px in: {1}  [{2}]" -f $edge, (($b.Rt - $a.Rt) -gt 30), [U]::Say($m)
   [T]::MoveWindow($m, 80, 120, 860, 480, $true) | Out-Null; Start-Sleep 1
 }
 if ($MacTop -eq "True" -and $m -ne 0) {
@@ -101,7 +102,7 @@ if ($MacTop -eq "True" -and $m -ne 0) {
   # GlassDock gone without a goodbye, started again, and quit: every window as Windows draws it
   if ($p.HasExited) { "GLASSDOCK EXITED EARLY: $($p.ExitCode)" }
   Get-Process GlassDock -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 4; [T]::Shot("$Out\6-glassdock-killed.png")
-  $p = Start-Process "$App\bin\GlassDock.exe" -PassThru; Start-Sleep 14; "restarted: $([U]::Say($m)) / $([U]::Say($n))"
+  $p = Start-Process "$App\bin\GlassDock.exe" -PassThru; Start-Sleep 14; "restarted: $([U]::Say($m)) / $([U]::Say($n))"; [T]::SetForegroundWindow($m) | Out-Null; Start-Sleep 3; [T]::Lift(); [T]::Shot("$Out\9-after-restart.png"); Start-Sleep 9; [U]::Dump(); Get-Content "$data\lights.txt"; "restarted, later: $([U]::Say($m)) / $([U]::Say($n))"; Get-Content "$data\error.log" -ErrorAction SilentlyContinue | Select-Object -First 30
   Start-Process "$App\bin\GlassDock.exe" "--quit" -Wait; Start-Sleep 5; "after quitting: mail $([U]::Say($m)) / notepad $([U]::Say($n)) / regedit $([U]::Say($r))"; [T]::Shot("$Out\8-after-quitting.png")
   "after the kill: $([U]::Say($m)) (before: $before)"
 }
