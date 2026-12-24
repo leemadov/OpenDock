@@ -297,7 +297,7 @@ namespace OpenDock
             return n == 0 ? 0.5 : sum / n;
         }
 
-        static Brush WallpaperGlass(Rect at, Brush tint)
+        static Brush WallpaperGlass(Rect at, Brush tint, bool darkText)
         {
             try
             {
@@ -307,7 +307,7 @@ namespace OpenDock
                 if (r.Right <= 0 || r.Bottom <= 0 || r.Left >= Wallpaper.FlatW || r.Top >= Wallpaper.FlatH) return null;
                 double lh, la; Liquid.Strength(Math.Min(at.Width, at.Height), out lh, out la);
                 var lens = Liquid.Lensed(Wallpaper.Flat, Wallpaper.FlatW, Wallpaper.FlatH, r, 22 * k, lh * k, la * k * Liquid.Pull, k);
-                return Glass.Slice(lens, new Rect(0, 0, 1, 1), tint);
+                return IconLook.OneColor ? Glass.Slice(lens, new Rect(0, 0, 1, 1), tint) : Liquid.Tinted(lens, darkText, tint);   // (a chosen color stays)
             }
             catch (Exception ex) { App.Log(ex); return null; }
         }
@@ -321,10 +321,12 @@ namespace OpenDock
             var tint = IconLook.OneColor
                 ? Theme.Tint(string.Format("#{0:X2}{1:X2}{2:X2}{3:X2}", dark ? 0xA6 : 0x99, (int)(a.R * (dark ? 0.55 : 0.92)), (int)(a.G * (dark ? 0.55 : 0.92)), (int)(a.B * (dark ? 0.55 : 0.92))))
                 : Theme.Tint(dark ? "#801C1C1E" : "#73F5F5F7");
-            card.Background = WallpaperGlass(at, tint) ?? Glass.WallpaperPane(tint, at);
             // a bright patch of wallpaper behind a light-text widget: its text turns dark (and back), so it reads
             bool bright = WallpaperBrightness(at) > (brightBehind ? 0.58 : 0.68);
             if (bright != brightBehind) { brightBehind = bright; Build(); }
+            var glass = WallpaperGlass(at, tint, fg != Brushes.White);
+            if (glass != null) Liquid.Bare(card);
+            card.Background = glass ?? Glass.WallpaperPane(tint, at);
             sheen.Background = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(dark ? (byte)0x26 : (byte)0x66, 255, 255, 255), 0),
                 new GradientStop(Color.FromArgb(0x08, 255, 255, 255), 0.45), new GradientStop(Color.FromArgb(0, 255, 255, 255), 1) }, new Point(0, 0), new Point(0, 1));
             if (!Liquid.Reflections) sheen.Background = null;   // no reflections

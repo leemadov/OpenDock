@@ -8,6 +8,9 @@
 // Lengths are points: a button is 14 wide and the next one starts 23 further on, so the row is 60 x 14.
 // The drawing is src/atlas_lights.cpp in C#. Change both together: tests/ compares them pixel by pixel.
 // Written for the C# compiler that ships with Windows (C# 5).
+//
+// Added for GlassDock: Near (buttons of a gray row that light up one by one, with a fade) and Signs (symbols without a pointer over
+// them, for touch). With neither set the pixels are the same as in the original.
 using System;
 
 namespace Atlas
@@ -22,6 +25,8 @@ namespace Atlas
         // Set these any time, then keep calling Update until it returns false.
         public bool Dark, Active = true, FullScreen, GreenZooms, Edited, Option, Calm;
         public readonly bool[] Disabled = new bool[3];
+        public readonly bool[] Near = new bool[3];       // in a gray row: this button shows its color, by kind
+        public bool Signs;                               // the symbols show without a pointer
         public readonly int[] Order = { 0, 1, 2 };       // which button stands where, left to right. A Mac has close, minimize, full screen
 
         sealed class Tween
@@ -33,7 +38,7 @@ namespace Atlas
         }
         struct Pose { public float A, B, D, X, Y; }     // symmetric matrix (A B, B D) and shift
         static readonly Pose Rest = new Pose { A = 1, D = 1 };
-        sealed class Bead { public readonly Tween Sign = new Tween(), Lit = new Tween(); public Pose From = Rest, Now = Rest; public float T = 1; }
+        sealed class Bead { public readonly Tween Sign = new Tween(), Lit = new Tween(), Wake = new Tween(); public Pose From = Rest, Now = Rest; public float T = 1; }
 
         readonly Bead[] beads = { new Bead(), new Bead(), new Bead() };      // by kind, not by place
         bool over, first = true;
@@ -97,7 +102,8 @@ namespace Atlas
         {
             uint s = 0; int i = 0;
             foreach (bool b in new[] { Dark, Active, FullScreen, GreenZooms, Edited, Option, Disabled[0], Disabled[1], Disabled[2], Hovered }) { if (b) s |= 1u << i; i++; }
-            return s | (uint)(Order[0] & 3) << 10 | (uint)(Order[1] & 3) << 12 | (uint)(Order[2] & 3) << 14;
+            return s | (uint)(Order[0] & 3) << 10 | (uint)(Order[1] & 3) << 12 | (uint)(Order[2] & 3) << 14
+                | (Near[0] ? 1u << 16 : 0) | (Near[1] ? 1u << 17 : 0) | (Near[2] ? 1u << 18 : 0) | (Signs ? 1u << 19 : 0);
         }
 
         // Moves the animations on by dt seconds. True when the picture changed: draw again, and call it again next frame.
@@ -109,10 +115,11 @@ namespace Atlas
             {
                 var b = beads[k];
                 float dx = mx - (Place(k) * Pitch + 7), dy = my - 7;
-                b.Sign.Aim(Hovered && !Disabled[k] ? 1 : 0);
+                b.Sign.Aim((Hovered || Signs) && !Disabled[k] ? 1 : 0);
+                b.Wake.Aim(Near[k] ? 1 : 0);
                 b.Lit.Aim(held == k && dx * dx + dy * dy < 100 ? 1 : 0);
                 bool still = Calm || first;
-                changed |= b.Sign.Run(still ? 1 : dt / .1f); changed |= b.Lit.Run(still ? 1 : dt / .18f);
+                changed |= b.Sign.Run(still ? 1 : dt / .1f); changed |= b.Lit.Run(still ? 1 : dt / .18f); changed |= b.Wake.Run(still ? 1 : dt / .3f);
                 bool moving = b.T < 1;
                 if (moving) b.T = still ? 1 : Math.Min(1f, b.T + dt / (held == k ? .22f : .5f));
                 Pose g = Goal(k), old = b.Now, f = b.From;
@@ -224,6 +231,50 @@ namespace Atlas
             }
         }
 
+        // One pixel of a button, gray (off) or in color.
+        static Rgba Pixel(Theme c, int theme, bool off, float ux, float uy, float r, float n, float disc, float ring, float flash, float shine, float sign, int mark, bool dot)
+        {
+            bool Dark = theme == 1;
+            var o = new Rgba();
+            if (disc < 1 && !off)                                                 // the faint glow around it
+            {
+                float a = Dark ? .22f * Soft(r - 7, .25f) : .2f * Soft(r - 7, .3f);
+                if (!Dark) { float q = (float)Math.Sqrt(ux * ux + (uy - .8f) * (uy - .8f)); a = 1 - (1 - a) * (1 - .1f * Soft(q - 7, 1.1f)); }
+                o = new Rgba(c.Halo, a * (1 - disc));
+            }
+            if (disc > 0)
+            {
+                float v = (uy + 7) / 14;
+                Rgba f;
+                if (off) f = Dark ? new Rgba(1, 1, 1, Between(BodyAt, OffDark, v)) : new Rgba(0x0a0a18, Between(BodyAt, OffLight, v));
+                else
+                {
+                    int i = 0;
+                    while (i < 3 && v > BodyAt[i + 1]) i++;
+                    Rgba s = new Rgba(c.Body[i], 1), e = new Rgba(c.Body[i + 1], 1);
+                    float t = Clamp01((v - BodyAt[i]) / (BodyAt[i + 1] - BodyAt[i]));
+                    f = new Rgba(s.R + (e.R - s.R) * t, s.G + (e.G - s.G) * t, s.B + (e.B - s.B) * t, 1);
+                }
+                float gy = uy - (Dark ? 3.5f : 4.2f), glow = Clamp01(1 - (float)Math.Sqrt(ux * ux + gy * gy) / (Dark ? 4.6f : 5.6f));
+                if (!off) f = Over(new Rgba(c.Glow, c.GlowA * glow), f);
+                else if (!Dark) f = Over(new Rgba(1, 1, 1, .2f * glow), f);
+                float edge = Clamp01((r - ring) * n + .5f) * Between(EdgeAt, EdgeV[theme + (off ? 2 : 0)], v);
+                f = Over(new Rgba(off ? (Dark ? 0xffffff : 0x595958) : c.Edge, edge), f);
+                if (flash > 0) f = Over(new Rgba(1, 1, 1, flash), f);
+                f.R = Math.Min(1f, f.R * shine); f.G = Math.Min(1f, f.G * shine); f.B = Math.Min(1f, f.B * shine);
+                if (sign > 0 || dot && !off)
+                {
+                    float q = Clamp01(.5f - Symbol(sign > 0 ? mark : 5, ux + 7, uy + 7) * n) * (sign > 0 ? sign : 1);
+                    if (q > 0) f = Over(new Rgba(c.Sign, q), f);
+                }
+                f.A *= disc;
+                // The glow and the button share the pixels at the edge, side by side.
+                float a = f.A + o.A;
+                if (a > 0) o = new Rgba((f.R * f.A + o.R * o.A) / a, (f.G * f.A + o.G * o.A) / a, (f.B * f.A + o.B * o.A) / a, Math.Min(1f, a));
+            }
+            return o;
+        }
+
         // The row as w x h pixels of premultiplied BGRA, its top left corner at (left, top) pixels. scale: pixels per point.
         // Pass an array of the right size to use it again.
         public byte[] Render(int w, int h, float scale, float left, float top, byte[] into = null)
@@ -237,10 +288,10 @@ namespace Atlas
             {
                 int slot = held < 0 ? turn : (Place(held) + 1 + turn) % 3, k = KindAt(slot);
                 var b = beads[k]; var c = Themes[theme * 3 + k];
-                bool off = Disabled[k] || !(Active || Hovered);
+                float wake = Disabled[k] ? 0 : Active || Hovered ? 1 : b.Wake.Value;       // 0 gray, 1 in color
                 float lit = b.Lit.Value, sign = b.Sign.Value, shine = 1 + lit * (Dark ? .34f : .1f), flash = lit * (Dark ? .03f : .2f);
                 int mark = k == 2 ? (FullScreen ? 3 : GreenZooms != Option ? 4 : 2) : k;
-                bool dot = k == 0 && Edited && !off && !Hovered;
+                bool dot = k == 0 && Edited && !Hovered;
                 Pose p = b.Now;
                 float det = p.A * p.D - p.B * p.B, ia = p.D / det, ib = -p.B / det, id = p.A / det;
                 float cx = (float)Math.Floor(slot * Pitch * scale + .5f) / scale + 7 + p.X, cy = 7 + p.Y;       // points. At rest a button starts on a whole pixel
@@ -255,42 +306,13 @@ namespace Atlas
                     float n = scale;
                     if (r > 1e-3f) { float gx = (ia * ux + ib * uy) / r, gy = (ib * ux + id * uy) / r; n = scale / (float)Math.Sqrt(gx * gx + gy * gy); }
                     float disc = Clamp01((7 - r) * n + .5f);
-                    var o = new Rgba();
-                    if (disc < 1 && !off)                                                 // the faint glow around it
+                    Rgba o;
+                    if (wake <= 0 || wake >= 1) o = Pixel(c, theme, wake <= 0, ux, uy, r, n, disc, ring, flash, shine, sign, mark, dot);
+                    else
                     {
-                        float a = Dark ? .22f * Soft(r - 7, .25f) : .2f * Soft(r - 7, .3f);
-                        if (!Dark) { float q = (float)Math.Sqrt(ux * ux + (uy - .8f) * (uy - .8f)); a = 1 - (1 - a) * (1 - .1f * Soft(q - 7, 1.1f)); }
-                        o = new Rgba(c.Halo, a * (1 - disc));
-                    }
-                    if (disc > 0)
-                    {
-                        float v = (uy + 7) / 14;
-                        Rgba f;
-                        if (off) f = Dark ? new Rgba(1, 1, 1, Between(BodyAt, OffDark, v)) : new Rgba(0x0a0a18, Between(BodyAt, OffLight, v));
-                        else
-                        {
-                            int i = 0;
-                            while (i < 3 && v > BodyAt[i + 1]) i++;
-                            Rgba s = new Rgba(c.Body[i], 1), e = new Rgba(c.Body[i + 1], 1);
-                            float t = Clamp01((v - BodyAt[i]) / (BodyAt[i + 1] - BodyAt[i]));
-                            f = new Rgba(s.R + (e.R - s.R) * t, s.G + (e.G - s.G) * t, s.B + (e.B - s.B) * t, 1);
-                        }
-                        float gy = uy - (Dark ? 3.5f : 4.2f), glow = Clamp01(1 - (float)Math.Sqrt(ux * ux + gy * gy) / (Dark ? 4.6f : 5.6f));
-                        if (!off) f = Over(new Rgba(c.Glow, c.GlowA * glow), f);
-                        else if (!Dark) f = Over(new Rgba(1, 1, 1, .2f * glow), f);
-                        float edge = Clamp01((r - ring) * n + .5f) * Between(EdgeAt, EdgeV[theme + (off ? 2 : 0)], v);
-                        f = Over(new Rgba(off ? (Dark ? 0xffffff : 0x595958) : c.Edge, edge), f);
-                        if (flash > 0) f = Over(new Rgba(1, 1, 1, flash), f);
-                        f.R = Math.Min(1f, f.R * shine); f.G = Math.Min(1f, f.G * shine); f.B = Math.Min(1f, f.B * shine);
-                        if (sign > 0 || dot)
-                        {
-                            float q = Clamp01(.5f - Symbol(sign > 0 ? mark : 5, ux + 7, uy + 7) * n) * (sign > 0 ? sign : 1);
-                            if (q > 0) f = Over(new Rgba(c.Sign, q), f);
-                        }
-                        f.A *= disc;
-                        // The glow and the button share the pixels at the edge, side by side.
-                        float a = f.A + o.A;
-                        if (a > 0) o = new Rgba((f.R * f.A + o.R * o.A) / a, (f.G * f.A + o.G * o.A) / a, (f.B * f.A + o.B * o.A) / a, Math.Min(1f, a));
+                        Rgba g = Pixel(c, theme, true, ux, uy, r, n, disc, ring, flash, shine, sign, mark, dot), q = Pixel(c, theme, false, ux, uy, r, n, disc, ring, flash, shine, sign, mark, dot);
+                        float a = g.A + (q.A - g.A) * wake, u = a <= 0 ? 0 : q.A * wake / a;
+                        o = new Rgba(g.R + (q.R - g.R) * u, g.G + (q.G - g.G) * u, g.B + (q.B - g.B) * u, a);
                     }
                     if (o.A <= 0) continue;
                     int d = (y * w + x) * 4;

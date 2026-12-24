@@ -29,6 +29,10 @@ jobs:
         if: always()
         shell: cmd
         run: call build.bat check
+      - name: What the glass costs
+        if: matrix.ref == ''
+        shell: cmd
+        run: bin\checks.exe --glass-speed
 
   pictures:
     strategy:

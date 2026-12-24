@@ -97,7 +97,7 @@ namespace OpenDock
 
             var stack = new StackPanel();
             stack.Children.Add(row); stack.Children.Add(divider); stack.Children.Add(list);
-            var tintLayer = new Border { CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1), Child = stack };
+            tintLayer = new Border { CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1), Child = stack };
             tintLayer.SetResourceReference(Border.BackgroundProperty, "MenuGlass");   // light enough for the bent glass to show
             tintLayer.SetResourceReference(Border.BorderBrushProperty, "MenuBorder");
             panel = new Border
@@ -112,6 +112,7 @@ namespace OpenDock
             SourceInitialized += delegate { Native.MakeToolWindow(new WindowInteropHelper(this).Handle, false); };
         }
 
+        Border tintLayer;
         byte[] glassPx; int glassW, glassH, glassMargin; double glassBand, glassPull, bentHeight;
 
         // The panel's glass for its current height.
@@ -124,7 +125,9 @@ namespace OpenDock
             try
             {
                 var r = new Rect(glassMargin, glassMargin, PanelW * d, Math.Min(h * d, glassH - 2 * glassMargin));
-                backdrop.ImageSource = Liquid.Lensed(glassPx, glassW, glassH, r, 16 * d, glassBand, glassPull, d);
+                var glass = Liquid.Lensed(glassPx, glassW, glassH, r, 16 * d, glassBand, glassPull, d, true);
+                backdrop.ImageSource = glass;
+                if (Liquid.Own) { tintLayer.Background = Liquid.Veil(glass, !Theme.Dark, (Brush)Application.Current.Resources["MenuGlass"]); Liquid.Bare(tintLayer); }
                 backdrop.Viewport = new Rect(0, 0, PanelW, h);
             }
             catch (Exception ex) { App.Log(ex); }
@@ -151,7 +154,7 @@ namespace OpenDock
                 backdrop.ImageSource = Icons.Blur(shot, (int)(PanelW / 3), (int)(MaxH / 3), 8);
                 backdrop.Viewport = new Rect(0, 0, PanelW, MaxH);
             }
-            else { Bend(); Liquid.Ink(panel, Liquid.Brightness(glassPx)); }
+            else { Bend(); Liquid.Ink(panel, Liquid.Own ? (Theme.Dark ? 0 : 1) : Liquid.Brightness(glassPx)); }   // (Lee's glass is dark or light with the theme)
             box.Text = "";
             Apps.Refresh();
             panel.Opacity = 0;

@@ -204,8 +204,29 @@ namespace OpenDock
         // macOS 27's window buttons are drops of Liquid Glass: a glossy bead with a highlight on top. Pressed, a
         // bead squishes; dragged, it stretches after the pointer like a drop on a rubber band; let go, it springs
         // back with a wobble. Releasing over it still clicks it.
+        WindowLights ownLights;   // the macOS 27 buttons (null: the beads below)
         protected FrameworkElement TrafficLights()
         {
+            if (WindowLights.On)
+            {
+                var own = ownLights = new WindowLights(WindowLights.Diameter, new[] { 0, 1, 2 }) { Margin = new Thickness(19, 19, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+                WindowChrome.SetIsHitTestVisibleInChrome(own, true);
+                own.Press += which => { if (which == 0) CloseFromChrome(); else if (which == 1) MinimizeFromChrome(); else ZoomFromChrome(); };
+                own.Tiles += () => TileMenu(own);
+                own.Finger += () => GrowLights(own, true);
+                own.RenderTransform = lightsScale; own.RenderTransformOrigin = new Point(0, 0);
+                own.PreviewTouchDown += delegate { GrowLights(own, true); };
+                own.TouchUp += delegate { lightsShrink.Stop(); lightsShrink.Start(); };
+                own.TouchLeave += delegate { lightsShrink.Stop(); lightsShrink.Start(); };
+                lightsShrink.Tick += delegate { lightsShrink.Stop(); GrowLights(own, false); };
+                Action again = () => Paint(lightsActive);
+                StateChanged += delegate { again(); };
+                Theme.Changed += again;
+                Closed += delegate { Theme.Changed -= again; };
+                Paint(true);
+                lightsRow = own; StartLightsProximity();
+                return own;
+            }
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(19, 19, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Background = Brushes.Transparent };
             WindowChrome.SetIsHitTestVisibleInChrome(row, true);
             string[] glyphs = { "×", "−", "+" };
@@ -295,6 +316,7 @@ namespace OpenDock
             if (on) lightsShrink.Stop();
             if (lightsGrown == on) return;
             lightsGrown = on;
+            if (ownLights != null) Paint(lightsActive);
             foreach (var m in marks) m.Opacity = on || row.IsMouseOver ? 1 : 0;
             var a = new System.Windows.Media.Animation.DoubleAnimation(on ? 1.75 : 1, TimeSpan.FromMilliseconds(600)) { EasingFunction = new Spring() };
             lightsScale.BeginAnimation(ScaleTransform.ScaleXProperty, a);
@@ -306,7 +328,7 @@ namespace OpenDock
         {
             var owner = Window.GetWindow(green) ?? this;
             var h = new WindowInteropHelper(owner).Handle;
-            var p = green.PointToScreen(new Point(0, green.ActualHeight));
+            var p = ownLights != null ? ownLights.UnderGreen() : green.PointToScreen(new Point(0, green.ActualHeight));
             double k = VisualTreeHelper.GetDpi(green).DpiScaleX;
             TileChooser.Show(h, new Point(p.X / k, p.Y / k));
             if (lightsGrown) lightsShrink.Start();
@@ -361,9 +383,9 @@ namespace OpenDock
             lightsStep = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
             lightsStep.Tick += delegate
             {
-                if (lightsLit >= lights.Count || !lightsNear) { lightsStep.Stop(); return; }
+                if (lightsLit >= 3 || !lightsNear) { lightsStep.Stop(); return; }
                 lightsLit++; Paint(lightsActive);
-                if (lightsLit >= lights.Count) lightsStep.Stop();
+                if (lightsLit >= 3) lightsStep.Stop();
             };
             lightsProx.Start();
             Closed += delegate { lightsProx.Stop(); lightsStep.Stop(); };
@@ -405,6 +427,7 @@ namespace OpenDock
         void Paint(bool active)
         {
             lightsActive = active;
+            if (ownLights != null) ownLights.Show(active, Theme.Dark, lightsGrown, WindowState == WindowState.Maximized, lightsLit);
             for (int i = 0; i < lights.Count; i++)
             {
                 // Glass bead: brighter at the top where the light comes through, deeper at the bottom.
@@ -1742,6 +1765,13 @@ namespace OpenDock
                     var rtb = new RenderTargetBitmap(w, h, 96 * k, 96 * k, PixelFormats.Pbgra32);
                     rtb.Render(dv);
                     var px = new byte[w * h * 4]; rtb.CopyPixels(px, w * 4, 0);
+                    if (Liquid.Own)
+                    {
+                        var own = Liquid.Pane(px, w, h, new Rect(m * k, m * k, box.ActualWidth * k, box.ActualHeight * k), box.ActualHeight / 2 * k, k, global::Atlas.GlassLook.Regular, Theme.Dark);
+                        Liquid.Bare(box);
+                        box.Background = Liquid.Tinted(own, !Theme.Dark, Theme.B(Theme.Dark ? "#24FFFFFF" : "#73FFFFFF"));
+                        return;
+                    }
                     Icons.BoxBlur(px, w, h, Math.Max(1, (int)Math.Round(3 * k)), 3);   // frosted enough to read "Search" over the rows passing under it
                     double lh, la;
                     Liquid.Strength(box.ActualHeight, out lh, out la);

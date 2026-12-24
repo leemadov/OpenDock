@@ -135,6 +135,7 @@ namespace OpenDock
             double gx, gy; Liquid.GradRoundRect(9, 0, 10, 10, 3, out gx, out gy);
             Need(Math.Abs(gx - 1) < 1e-9 && Math.Abs(gy) < 1e-9, "the right edge's normal doesn't point right");
             bool keepMediaAll = Liquid.MediaAll, keepFinal = Liquid.Final, keepAtlas = Liquid.Atlas, keepLuma = Liquid.Luma;
+            bool keepOwn = Liquid.Own; Liquid.Own = false;
             Liquid.MediaAll = false; Liquid.Final = false; Liquid.Atlas = false; Liquid.Luma = false;   // (these checks are about the classic lens; the newer glasses have their own light and tint)
             int W = 100, H = 40;
             var grey = new byte[W * H * 4]; for (int i = 0; i < grey.Length; i++) grey[i] = 128;
@@ -148,7 +149,7 @@ namespace OpenDock
             var rim = new byte[4]; bent.CopyPixels(new Int32Rect(78, 15, 1, 1), rim, 4, 0);
             Need(Math.Abs(centre[0] - (50 * 2 + 1)) <= 2, "the lens bends the middle of the glass");
             Need(rim[0] > 78 * 2 + 4, "near the rim the lens doesn't pull in what's outside the glass");
-            Liquid.MediaAll = keepMediaAll; Liquid.Final = keepFinal; Liquid.Atlas = keepAtlas; Liquid.Luma = keepLuma;
+            Liquid.Own = keepOwn; Liquid.MediaAll = keepMediaAll; Liquid.Final = keepFinal; Liquid.Atlas = keepAtlas; Liquid.Luma = keepLuma;
 
             // Settings search: the exact option first, then options starting with it; a search that only matches where
             // things live ("hot corner") lists the settings there, not every menu item inside them.

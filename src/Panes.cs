@@ -852,6 +852,17 @@ namespace OpenDock
         // Only close works in About This Mac; minimize and zoom are hollow, disabled circles.
         void Lights()
         {
+            if (WindowLights.On)
+            {
+                var own = new WindowLights(WindowLights.Diameter, new[] { 0, 1, 2 });
+                own.Show(true, Theme.Dark, false, false, 0);
+                own.Row.Disable(Atlas.Light.Minimize, true); own.Row.Disable(Atlas.Light.FullScreen, true);
+                own.Press += which => { if (which == 0) Close(); };
+                WindowChrome.SetIsHitTestVisibleInChrome(own, true);
+                Canvas.SetLeft(own, 8); Canvas.SetTop(own, 8);
+                page.Children.Add(own);
+                return;
+            }
             var close = new Grid { Width = 12, Height = 12, Background = Brushes.Transparent, Cursor = Cursors.Hand };
             close.Children.Add(new Ellipse { Fill = new SolidColorBrush(Hx("#FF5F57")), Stroke = new SolidColorBrush(Hx("#E2463F")), StrokeThickness = 0.5 });
             var x = new TextBlock { Text = "×", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromArgb(160, 60, 0, 0)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 0, 0), Opacity = 0, IsHitTestVisible = false };

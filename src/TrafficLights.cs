@@ -489,7 +489,7 @@ namespace OpenDock
                     double dpi = App.Dpi;
                     var p0 = card.PointToScreen(new Point(0, 0));
                     var glass = Liquid.Card((int)p0.X, (int)p0.Y, (int)(card.ActualWidth * dpi), (int)(card.ActualHeight * dpi), 16 * dpi, dpi);
-                    if (glass != null) { card.Background = Glass.Slice(glass, new Rect(0, 0, 1, 1), (Brush)Application.Current.Resources["MenuGlass"]); Liquid.Ink(card, Liquid.Brightness(glass)); }
+                    if (glass != null) { Liquid.Bare(card); card.Background = Liquid.Tinted(glass, !Theme.Dark, (Brush)Application.Current.Resources["MenuGlass"]); Liquid.Ink(card, Liquid.Brightness(glass)); }
                 }
                 catch (Exception ex) { App.Log(ex); }
                 Motion.Appear(card, new Point(0.5, 0));
@@ -578,6 +578,8 @@ namespace OpenDock
         const double D = 17, Gap = 9;   // bigger than a Mac's: they sit where Windows' wide buttons were
         public const double RowWidth = 3 * D + 2 * Gap + 14;   // the lights plus their right margin, in DIPs
         bool hover, active = true;
+        WindowLights own;                                  // the macOS 27 buttons (null: the beads above)
+        bool barDark;                                      // the title bar under them is dark
         // The colours fade in when the pointer comes near (not only once it is on the buttons): the beads light up one after
         // another left to right.
         bool near; int lit;
@@ -719,7 +721,7 @@ namespace OpenDock
         void OpenTiles()
         {
             if (green == null || !green.IsVisible) return;
-            var p = green.PointToScreen(new Point(0, green.ActualHeight));
+            var p = own != null ? own.UnderGreen() : green.PointToScreen(new Point(0, green.ActualHeight));
             double k = VisualTreeHelper.GetDpi(this).DpiScaleX;
             shrink.Stop();
             TileChooser.Show(target, new Point(p.X / k, p.Y / k));
@@ -750,7 +752,13 @@ namespace OpenDock
             // each light where the Windows button with the same job was: yellow (minimize), green (maximize), red (close) on the right
             var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 14, 0) };
             string[] glyphs = { "✕", "−", "+" };
-            foreach (int i in new[] { 1, 2, 0 })
+            if (WindowLights.On)
+            {
+                own = new WindowLights(D, Order);
+                own.Press += Press; own.Tiles += OpenTiles; own.Finger += () => SetGrown(true);
+                green = own; row.Children.Add(own);
+            }
+            else foreach (int i in new[] { 1, 2, 0 })
             {
                 int which = i;
                 var g = new Grid { Width = D, Height = D, Margin = new Thickness(0, 0, i != 0 ? Gap : 0, 0), Cursor = Cursors.Arrow, Background = Brushes.Transparent };
@@ -1051,6 +1059,7 @@ namespace OpenDock
             // the same title bar without its outline and corner, one pixel wide: for when it's another size next
             flat = BitmapSource.Create(1, H, 96, 96, PixelFormats.Bgra32, null, p.Rows, 4); flat.Freeze();
             patch.Background = Fill(bar); lastBar = bar;
+            barDark = !p.Light;
             grayOff = p.Light ? Color.FromRgb(0xDD, 0xDD, 0xDF) : Color.FromRgb(0x5A, 0x5A, 0x5E);
         }
         static ImageBrush Fill(BitmapSource picture) { var b = new ImageBrush(picture) { Stretch = Stretch.Fill }; b.Freeze(); return b; }
@@ -1124,6 +1133,7 @@ namespace OpenDock
             string look = active + "/" + hover + "/" + lit + "/" + grown + "/" + zoomed + "/" + grayOff;
             if (look == painted) return;
             painted = look;
+            if (own != null) { own.Show(active, barDark, grown, zoomed, lit); return; }
             for (int i = 0; i < 3; i++)
             {
                 Color c = active || hover || Rank(i) < lit ? On[i] : grayOff;   // a bead: lighter at the top, a touch deeper at the bottom

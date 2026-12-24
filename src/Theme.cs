@@ -89,12 +89,13 @@ namespace OpenDock
             // macOS 27's dock is close to clear glass: little tint, so the wallpaper shows through, held together
             // by a bright rim along the top. The Liquid Glass slider sets how much tint every glass surface gets.
             r["DockTint"] = Tint(Dark ? "#0C16181C" : "#08E6E7EC");
+            if (Liquid.Own && Settings.GlassTint <= 50) r["DockTint"] = B("#00000000");   // none over Lee's glass, unless the slider asks for it
             r["Glass"] = Tint(Dark ? "#C72A2A2D" : "#CCF4F4F6");
             // Dock glass: a thin rim that catches light along the top, and a soft sheen fading down the pane.
             r["DockBorder"] = Fade(Dark ? "#7AFFFFFF" : "#D9FFFFFF", Dark ? "#12FFFFFF" : "#2EFFFFFF", 1);
             r["DockOutline"] = B(Dark ? "#59000000" : "#1F000000");   // hairline that separates the pane from a pale backdrop
             // Glass tints for windows and menus (laid over the blurred backdrop, so they must let it through).
-            r["WinGlass"] = Tint(Dark ? "#991E1E1E" : "#8CFFFFFF");
+            r["WinGlass"] = Tint(Liquid.Own ? (Dark ? "#4D1E1E1E" : "#47FFFFFF") : Dark ? "#991E1E1E" : "#8CFFFFFF");   // (Lee's glass is dark or light by itself: half the tint reads as well)
             r["Card"] = B(Dark ? "#4D3A3A3C" : "#B3FFFFFF");   // grouped rows in System Settings
             r["MenuGlass"] = Tint(Dark ? "#8C2B2B2D" : "#80F6F6F6");
             r["DockSheen"] = Fade("#00FFFFFF", "#00FFFFFF", 0.18);   // no sheen (reflection)

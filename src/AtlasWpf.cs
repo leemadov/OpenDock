@@ -4,6 +4,8 @@
 //     lights.Clicked += what => { if (what == Atlas.Light.Close) window.Close(); };
 //
 // Written for the C# compiler that ships with Windows (.NET Framework 4.8, C# 5).
+//
+// Added for GlassDock: At, LeftOf, LetGo, Near, Signs and Detail, and a set value that didn't change no longer draws the row again.
 using System;
 using System.Windows;
 using System.Windows.Input;
@@ -49,18 +51,19 @@ namespace Atlas
         {
             SnapsToDevicePixels = true;
             Focusable = false;
+            RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);   // (inside a picture that asks for hard pixels, and while it grows)
             Unloaded += delegate { Tick(false); };
             IsVisibleChanged += delegate { if (IsVisible) Wake(); else Tick(false); };
         }
 
         // Diameter of one button.
         public double Diameter { get { return size; } set { size = Math.Max(4, value); InvalidateMeasure(); InvalidateVisual(); } }
-        public bool Dark { get { return model.Dark; } set { model.Dark = value; Wake(); } }
+        public bool Dark { get { return model.Dark; } set { if (value == model.Dark) return; model.Dark = value; Wake(); } }
         // False for a window in the background: gray until the pointer comes.
-        public bool Active { get { return model.Active; } set { model.Active = value; Wake(); } }
-        public bool FullScreen { get { return model.FullScreen; } set { model.FullScreen = value; Wake(); } }
+        public bool Active { get { return model.Active; } set { if (value == model.Active) return; model.Active = value; Wake(); } }
+        public bool FullScreen { get { return model.FullScreen; } set { if (value == model.FullScreen) return; model.FullScreen = value; Wake(); } }
         // The green button shows a plus and reports Zoom. Alt swaps the two.
-        public bool GreenZooms { get { return model.GreenZooms; } set { model.GreenZooms = value; Wake(); } }
+        public bool GreenZooms { get { return model.GreenZooms; } set { if (value == model.GreenZooms) return; model.GreenZooms = value; Wake(); } }
         // The dot for unsaved changes.
         public bool Edited { get { return model.Edited; } set { model.Edited = value; Wake(); } }
         public void Disable(Light which, bool off) { if (which >= Light.Close && which <= Light.FullScreen) { model.Disabled[(int)which] = off; Wake(); } }
@@ -70,6 +73,19 @@ namespace Atlas
             if ((1 << (int)left | 1 << (int)middle | 1 << (int)right) != 7) throw new ArgumentException("each of the three buttons once");
             model.Order[0] = (int)left; model.Order[1] = (int)middle; model.Order[2] = (int)right; Wake();
         }
+
+        // The symbols show without a pointer (a finger has none).
+        public bool Signs { get { return model.Signs; } set { if (value == model.Signs) return; model.Signs = value; Wake(); } }
+        // In a gray row, the button at this place (0 to 2, from the left) shows its color.
+        public void Near(int place, bool on) { int k = model.Order[place]; if (model.Near[k] == on) return; model.Near[k] = on; Wake(); }
+        // Drawn this many times larger than shown: for a row that is scaled up.
+        double detail = 1;
+        public double Detail { get { return detail; } set { if (value == detail) return; detail = value; InvalidateVisual(); } }
+        // Which button lies at a point of this control, and where a button starts.
+        public Light At(Point p) { return model.At((float)(p.X / Unit), (float)(p.Y / Unit)); }
+        public double LeftOf(Light which) { return Array.IndexOf(model.Order, (int)which) * Lights.Pitch * Unit; }
+        // Ends a press without a click.
+        public void LetGo() { if (pressed) ReleaseMouseCapture(); }
 
         double Unit { get { return size / Lights.Button; } }
         protected override Size MeasureOverride(Size available) { return new Size(Lights.Width * Unit, Lights.Button * Unit); }
@@ -94,7 +110,7 @@ namespace Atlas
 
         protected override void OnRender(DrawingContext dc)
         {
-            double u = Unit, dpi = VisualTreeHelper.GetDpi(this).DpiScaleX, scale = u * dpi;
+            double u = Unit, dpi = VisualTreeHelper.GetDpi(this).DpiScaleX, scale = u * dpi * detail;
             // Takes the pointer between the buttons too, so the row has no dead spots.
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(-4.5 * u, -3 * u, (Lights.Width + 9) * u, 20 * u));
             // Start on a whole screen pixel, or the picture is drawn soft.
@@ -108,7 +124,8 @@ namespace Atlas
             int m = (int)Math.Ceiling(Lights.Margin * scale), w = (int)Math.Ceiling(Lights.Width * scale) + 2 * m, h = (int)Math.Ceiling(Lights.Button * scale) + 2 * m;
             var image = BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, model.Render(w, h, (float)scale, m, m), w * 4);
             image.Freeze();
-            dc.DrawImage(image, new Rect(dx - m / dpi, dy - m / dpi, w / dpi, h / dpi));
+            double px = dpi * detail;
+            dc.DrawImage(image, new Rect(dx - m / px, dy - m / px, w / px, h / px));
         }
         protected override void OnDpiChanged(DpiScale before, DpiScale now) { base.OnDpiChanged(before, now); InvalidateVisual(); }
 

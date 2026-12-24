@@ -416,9 +416,18 @@ namespace OpenDock
                 // the Dock reads as a thick slab of glass: its rounded sides lit (see Liquid.Bevel)
                 lh *= 0.6; la *= 0.6;   // the bent band under the top edge: thinner (so the reflection sits higher), and pulled less in step, so the bend keeps its slope and doesn't ripple
                 BitmapSource lensed;
+                if (Liquid.Own)
+                {
+                    // the capture is half the screen's size; the glass over it is drawn at full size, so its edge is a fine line
+                    double full = App.Dpi;
+                    lensImg.Source = Liquid.Pane(capPx, capW, capH, r, radius * sy, sy, global::Atlas.GlassLook.ControlCenter, false, (int)Math.Round(pane.Width * full), (int)Math.Round(pane.Height * full), 1.4);
+                }
+                else
+                {
                 Liquid.Dock = true;   // the Dock's own glass (Liquid.RenderAtlasDock)
                 try { lensed = Liquid.Lens(capPx, capW, capH, r, radius * sy, lh * sy, la * Liquid.Pull * sy, false, 0, 1.5, 0.7, 0.55, Liquid.Falloff); } finally { Liquid.Dock = false; }
                 lensImg.Source = Liquid.Final || (Liquid.Atlas && !Liquid.DockV7) ? lensed : Liquid.Smear(lensed, radius * sy, lh * sy, Liquid.RimSmear * sy);
+                }
                 lensAt = pane; lensDirty = false;
             }
             Canvas.SetLeft(lensImg, pane.X); Canvas.SetTop(lensImg, pane.Y);
@@ -448,7 +457,8 @@ namespace OpenDock
                 Liquid.Strength(r.Width, out lh, out la);
                 // each icon's glass tile is a small thick slab like the Dock (Liquid.Bevel); the logo sits on it, untouched.
                 // A gentle bend, no rainbow and no glint, which on a tile this small turns into two bright spots.
-                it.Lens.Source = Liquid.Smear(Liquid.Lens(capPx, capW, capH, cr, r.Width * 0.26 * sx, lh * sx, la * 0.35 * Liquid.Pull * sx, false, 0, 1.5, 1, 0, Liquid.Falloff), r.Width * 0.26 * sx, lh * sx, Liquid.RimSmear * sx);
+                if (Liquid.Own) it.Lens.Source = Liquid.Pane(capPx, capW, capH, cr, r.Width * 0.26 * sx, sx, global::Atlas.GlassLook.Clear, false, (int)Math.Max(2, Math.Round(r.Width * App.Dpi)), (int)Math.Max(2, Math.Round(r.Height * App.Dpi)), 1.4);
+                else it.Lens.Source = Liquid.Smear(Liquid.Lens(capPx, capW, capH, cr, r.Width * 0.26 * sx, lh * sx, la * 0.35 * Liquid.Pull * sx, false, 0, 1.5, 1, 0, Liquid.Falloff), r.Width * 0.26 * sx, lh * sx, Liquid.RimSmear * sx);
                 it.LensAt = r; it.LensVersion = capVersion;
             }
             if (iconClip == null || Math.Abs(iconClipSize - tile) > 0.01) { iconClip = IconLook.Squircle(tile); iconClip.Freeze(); iconClipSize = tile; }
@@ -1419,7 +1429,7 @@ namespace OpenDock
     // A folder fanned out as a grid above its dock icon (macOS "Stacks").
     class StackWindow : Window
     {
-        readonly Border panel;
+        readonly Border panel; Border tintLayer;
         readonly ScaleTransform zoom = new ScaleTransform(0.86, 0.86);
         bool closing;
 
@@ -1456,6 +1466,7 @@ namespace OpenDock
             var tint = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(12), BorderThickness = new Thickness(1), Child = body };
             tint.SetResourceReference(Border.BackgroundProperty, "MenuGlass");   // light enough for the bent glass to show
             tint.SetResourceReference(Border.BorderBrushProperty, "MenuBorder");
+            tintLayer = tint;
             panel = new Border
             {
                 CornerRadius = new CornerRadius(14), Margin = new Thickness(24, 16, 24, 30), Child = tint,
@@ -1477,7 +1488,7 @@ namespace OpenDock
             double w = panel.ActualWidth, h = panel.ActualHeight, dpi = App.Dpi;
             // Liquid Glass: what's behind the panel (the window is still fully transparent here), bent at the rim
             var glass = Liquid.Card((int)((Left + panel.Margin.Left) * dpi), (int)((Top + panel.Margin.Top) * dpi), (int)(w * dpi), (int)(h * dpi), 14 * dpi, dpi);
-            if (glass != null) { panel.Background = new ImageBrush(glass); Liquid.Ink(panel, Liquid.Brightness(glass)); }
+            if (glass != null) { if (Liquid.Own) { tintLayer.Background = Liquid.Veil(glass, !Theme.Dark, (Brush)Application.Current.Resources["MenuGlass"]); Liquid.Bare(tintLayer); } panel.Background = new ImageBrush(glass); Liquid.Ink(panel, Liquid.Brightness(glass)); }
             else { var shot = Icons.CaptureScreen((int)((Left + panel.Margin.Left) * dpi), (int)((Top + panel.Margin.Top) * dpi), (int)(w * dpi), (int)(h * dpi)); panel.Background = new ImageBrush(Icons.Blur(shot, (int)(w / 3), (int)(h / 3), 8)); }
             Activate();
             var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 };
