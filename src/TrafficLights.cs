@@ -610,7 +610,6 @@ namespace OpenDock
         public const double RowWidth = 3 * D + 2 * Gap + 14;   // the lights plus their right margin, in DIPs
         bool hover, active = true;
         WindowLights own;                                  // the macOS 27 buttons (null: the beads above)
-        bool barDark;                                      // the title bar under them is dark
         // The colours fade in when the pointer comes near (not only once it is on the buttons): the beads light up one after
         // another left to right.
         bool near; int lit;
@@ -1274,7 +1273,6 @@ namespace OpenDock
             // the same title bar without its outline and corner, one pixel wide: for when it's another size next
             flat = BitmapSource.Create(1, H, 96, 96, PixelFormats.Bgra32, null, p.Rows, 4); flat.Freeze();
             patch.Background = Fill(bar); lastBar = bar;
-            barDark = !p.Light;
             grayOff = p.Light ? Color.FromRgb(0xDD, 0xDD, 0xDF) : Color.FromRgb(0x5A, 0x5A, 0x5E);
         }
         static ImageBrush Fill(BitmapSource picture) { var b = new ImageBrush(picture) { Stretch = Stretch.Fill }; b.Freeze(); return b; }
@@ -1348,7 +1346,7 @@ namespace OpenDock
             string look = active + "/" + hover + "/" + lit + "/" + grown + "/" + zoomed + "/" + grayOff + "/" + head.Left;
             if (look == painted) return;
             painted = look;
-            if (own != null) { own.Show(active, barDark, grown, zoomed, lit); return; }
+            if (own != null) { own.Show(active, grayOff.R < 128 /* a dark title bar */, grown, zoomed, lit); return; }
             for (int i = 0; i < 3; i++)
             {
                 Color c = active || hover || Rank(i) < lit ? On[i] : grayOff;   // a bead: lighter at the top, a touch deeper at the bottom
