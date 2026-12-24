@@ -861,7 +861,9 @@ namespace OpenDock
             leftCatcher.Background = catcher.Background;
             holder.Children.Add(catcher); holder.Children.Add(leftCatcher);
             holder.Children.Add(patch); holder.Children.Add(leftPatch);
-            holder.MouseLeftButtonDown += (s, e) => Grab(e);
+            holder.PreviewMouseLeftButtonDown += (s, e) => Tr("down at " + e.GetPosition(holder) + " on " + e.OriginalSource + " row over " + row.IsMouseOver + " at row " + e.GetPosition(row) + " clicks " + e.ClickCount + " left " + head.Left);
+            holder.PreviewMouseMove += (s, e) => Tr("move " + e.GetPosition(holder) + " on " + e.OriginalSource + " row over " + row.IsMouseOver);
+            holder.MouseLeftButtonDown += (s, e) => { Tr("reached holder"); Grab(e); Tr("grab done " + haul); };
             holder.MouseRightButtonUp += (s, e) => { if (head.Left) { e.Handled = true; Native.PostMessage(target, 0x0313 /* the menu a right-click on a title bar opens */, IntPtr.Zero, Pointer()); } };
             Content = holder;
             SourceInitialized += delegate
@@ -913,6 +915,7 @@ namespace OpenDock
 
         // On the left the patch over Windows' buttons is empty, and it and the lights' corner are a title bar like the rest of
         // it: they drag the window, a double-click zooms it, a right-click opens its menu.
+        static void Tr(string t) { try { System.IO.File.AppendAllText(System.IO.Path.Combine(Settings.DataDir, "trace.txt"), DateTime.Now.ToString("HH:mm:ss.fff ") + t + "\r\n"); } catch { } }
         void Grab(MouseButtonEventArgs e)
         {
             if (!head.Left || row.IsMouseOver) return;
@@ -938,10 +941,10 @@ namespace OpenDock
         void Haul()
         {
             bool down = GetAsyncKeyState(GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0 ? 2 : 1) < 0;
-            if (Gone || !down || !Native.IsWindow(target)) { haul.Stop(); if (hauling) { hauling = false; if (!Gone) Tracking(false); } return; }
+            if (Gone || !down || !Native.IsWindow(target)) { Tr("haul ends, down " + down + " hauling " + hauling); haul.Stop(); if (hauling) { hauling = false; if (!Gone) Tracking(false); } return; }
             if (!hauling)
             {
-                if (ScreenMap.InMoveSize(target)) { haul.Stop(); lastDrag = "by itself"; return; }
+                if (ScreenMap.InMoveSize(target)) { Tr("by itself"); haul.Stop(); lastDrag = "by itself"; return; }
                 if ((DateTime.UtcNow - grabTime).TotalMilliseconds < 90 || Native.IsZoomed(target)) return;
                 hauling = true; lastDrag = "along with the pointer"; hauledFrom = ScreenMap.Real(() => { Native.RECT w; Native.GetWindowRect(target, out w); return w; });
                 Tracking(true);

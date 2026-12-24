@@ -81,8 +81,9 @@ if ($MacTop -eq "True" -and $m -ne 0) {
   $a = $b; [U]::Drag($a.L + 400, $a.T + 15, -70, -30); $b = [U]::Frame($m)
   [U]::Dump(); Get-Content "$data\lights.txt" | Select-String "^$m "
   Step "drag the middle of the title bar" (($a.L - $b.L) -gt 40)
-  $a = $b; [U]::Drag($a.L + 78, $a.T + 24, 60, 20); $b = [U]::Frame($m)
+  "TIME $(Get-Date -Format HH:mm:ss.fff) beside"; $a = $b; [U]::Drag($a.L + 78, $a.T + 24, 60, 20); $b = [U]::Frame($m)
   Step "drag beside the lights" (($b.L - $a.L) -gt 30)
+  "@@@"; Get-Content "$data\trace.txt" | Select-Object -Last 60 | ForEach-Object { "TRACE $_" }; Stop-Process -Name GlassDock -Force; exit
   [U]::Click($b.Rt - 60, $b.T + 15, 2); Step "double-click where the buttons are: maximized" ([U]::IsZoomed($m))
   [T]::Go(960, 700); Start-Sleep 2; [T]::Lift(); [T]::Shot("$Out\2-maximized.png"); Start-Sleep 9
   $b = [U]::Frame($m); [U]::Click($b.L + 500, $b.T + 12, 2); Step "double-click in the middle: restored" (-not [U]::IsZoomed($m))

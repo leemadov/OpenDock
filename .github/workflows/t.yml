@@ -1,0 +1,13 @@
+name: Trace
+on: { push: { branches: ["atlas/test-green"] } }
+permissions: { contents: read }
+jobs:
+  t:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: call build.bat
+      - shell: powershell
+        run: tests\pictures\top.ps1 . out wallpapers\gyeongju-light.jpg light True
