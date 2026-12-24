@@ -149,9 +149,18 @@ namespace OpenDock
             if (outH < 1) outH = Math.Max(1, (int)Math.Round(r.Height));
             double scale = Math.Max(0.1, k) * outW / Math.Max(1, r.Width), points = Math.Max(0, radius) / Math.Max(0.1, k);
             var pane = new global::Atlas.GlassPane { Look = look, Dark = dark, Scale = scale, Radius = points, Blurred = sigma / Math.Max(0.1, k) };
-            if (!rim || magnify > 0 || saturation > 0)
+            bool overScene = look == global::Atlas.GlassLook.ControlCenter;
+            if (!rim || magnify > 0 || saturation > 0 || overScene)
             {
                 var style = global::Atlas.GlassStyle.Of(look);
+                if (overScene)
+                {
+                    // Its color lifts the scene a little, which is right over a picture. Over a dark window there is no color to lift and it
+                    // would only turn gray, like plastic: there it stays dark and clear, and the light along the edge shows it's glass.
+                    double bright = Smooth(0.10, 0.40, MeanOf(src, sw, sh, r));
+                    style.Lift = style.DarkLift = (float)(0.05 + (style.Lift - 0.05) * bright);
+                    style.Rim = style.DarkRim = (float)(0.66 + (style.Rim - 0.66) * bright);
+                }
                 if (!rim) style.Rim = style.DarkRim = 0;
                 if (magnify > 0) style.Magnify = (float)magnify;
                 if (saturation > 0) style.Saturation = style.DarkSaturation = (float)saturation;
@@ -161,6 +170,27 @@ namespace OpenDock
             if (px == null) return null;
             WholeCorners(px, outW, outH, (int)Math.Ceiling(Math.Min(points * scale, Math.Min(outW, outH) / 2.0)) + 1);
             return GlassBitmap(px, outW, outH);
+        }
+
+        // How bright the part of a picture behind a piece of glass is, 0..1 (a sparse look).
+        static double MeanOf(byte[] px, int w, int h, Rect r)
+        {
+            int x0 = Math.Max(0, (int)r.X), y0 = Math.Max(0, (int)r.Y), x1 = Math.Min(w, (int)r.Right), y1 = Math.Min(h, (int)r.Bottom), n = 0; double sum = 0;
+            int sx = Math.Max(1, (x1 - x0) / 24), sy = Math.Max(1, (y1 - y0) / 12);
+            for (int y = y0 + sy / 2; y < y1; y += sy) for (int x = x0 + sx / 2; x < x1; x += sx) { int o = (y * w + x) * 4; sum += 0.0722 * px[o] + 0.7152 * px[o + 1] + 0.2126 * px[o + 2]; n++; }
+            return n == 0 ? 0.5 : sum / n / 255;
+        }
+
+        // The hairline of shade just outside the glass, at its sides and round its corners, none along the top and bottom where the light is.
+        public static Border Outline(double radius, double height)
+        {
+            return new Border { Margin = new Thickness(-1), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(radius + 1), IsHitTestVisible = false, BorderBrush = OutlineBrush(radius, height) };
+        }
+        public static Brush OutlineBrush(double radius, double height)
+        {
+            double at = Math.Min(0.5, radius / Math.Max(1, height));
+            var b = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(0, 0, 0, 0), 0), new GradientStop(Color.FromArgb(0x4A, 0, 0, 0), at), new GradientStop(Color.FromArgb(0x4A, 0, 0, 0), 1 - at), new GradientStop(Color.FromArgb(0, 0, 0, 0), 1) }, new Point(0, 0), new Point(0, 1));
+            b.Freeze(); return b;
         }
 
         // The glass comes with soft, see-through corners. WPF cuts the same corners again, which would leave them too light, so they
@@ -904,7 +934,7 @@ namespace OpenDock
         public bool Active, Quiet, Interactive, Media;
         public Color Accent = Color.FromRgb(0x0A, 0x84, 0xFF);
         public TextBlock Icon;
-        readonly Border hover, glow;
+        readonly Border hover, glow, outline;
         readonly RadialGradientBrush light = new RadialGradientBrush { MappingMode = BrushMappingMode.Absolute };
         bool painted, shownActive, pressed;
         Point start;
@@ -953,6 +983,7 @@ namespace OpenDock
             var g = new Grid();
             // (no glint: the radial white glow near the top-left corner looked like a smudge; the rim light stays)
             if (Liquid.Reflections) { g.Children.Add(sheen); } if (!Liquid.Own) g.Children.Add(shade); if (Liquid.Reflections) g.Children.Add(streak); g.Children.Add(hover); g.Children.Add(glow); g.Children.Add(Body);
+            if (Liquid.Own) { outline = Liquid.Outline(radius, at.Height); g.Children.Add(outline); }
             Child = g;
             MouseEnter += delegate { hover.Opacity = 1; };
             MouseLeave += delegate { hover.Opacity = 0; Release(); };
@@ -997,7 +1028,7 @@ namespace OpenDock
         }
 
         // Glass with an edge of its own needs no drawn one (the contents stay where they are).
-        public void Rim(bool drawn) { BorderThickness = new Thickness(drawn ? 1 : 0); Body.Margin = new Thickness(drawn ? 0 : 1); }
+        public void Rim(bool drawn) { BorderThickness = new Thickness(drawn ? 1 : 0); Body.Margin = new Thickness(drawn ? 0 : 1); if (outline != null) outline.Visibility = drawn ? Visibility.Collapsed : Visibility.Visible; }
 
         public void ScaleTo(double to, int ms, bool spring)
         {

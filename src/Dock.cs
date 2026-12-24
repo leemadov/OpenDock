@@ -1294,6 +1294,7 @@ namespace OpenDock
             sheen.CornerRadius = new CornerRadius(Math.Max(0, radius - 1));
             SetRect(outline, new Rect(bgL - 1, bgTop - 1, Math.Max(0, bgR - bgL) + 2, bgH + 2));
             outline.CornerRadius = new CornerRadius(radius + 1);
+            if (Liquid.Own && outline.BorderBrush == null) outline.BorderBrush = Liquid.OutlineBrush(radius, bgH);
             var paneRect = Physical(new Rect(bgL, bgTop, Math.Max(0, bgR - bgL), bgH));
             var paneAt = paneRect;
             paneRect.Offset(-wallX, -wallY);

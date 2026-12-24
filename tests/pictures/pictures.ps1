@@ -1,8 +1,8 @@
 # Real pictures of GlassDock on a Windows desktop: starts bin\GlassDock.exe over a photo, opens a few windows, and saves the
 # screen. For a computer nobody is using (GitHub's test computers): it moves the pointer, changes the wallpaper and writes
 # GlassDock's settings.
-#   powershell -File tests\pictures\pictures.ps1 <folder with bin\GlassDock.exe> <folder for the pictures> <photo> <dark|light> <main|buttons|panels> <icon style>
-param([string]$App, [string]$Out, [string]$Photo, [string]$Theme = "dark", [string]$Scene = "main", [int]$Icons = 0)
+#   powershell -File tests\pictures\pictures.ps1 <folder with bin\GlassDock.exe> <folder for the pictures> <photo> <dark|light> <main|buttons|panels|corners> <icon style> <smooth corners>
+param([string]$App, [string]$Out, [string]$Photo, [string]$Theme = "dark", [string]$Scene = "main", [int]$Icons = 0, [string]$Smooth = "False")
 $ErrorActionPreference = "Continue"
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path; $Photo = (Resolve-Path $Photo).Path; $App = (Resolve-Path $App).Path
@@ -24,6 +24,16 @@ public static class T {
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
   public static void Right() { mouse_event(8, 0, 0, 0, IntPtr.Zero); Thread.Sleep(60); mouse_event(16, 0, 0, 0, IntPtr.Zero); }
   public static void Click() { Down(); Thread.Sleep(90); Up(); }
+  [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr h, IntPtr r);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int a, int b, int c, int d);
+  [DllImport("gdi32.dll")] static extern int GetRgnBox(IntPtr r, out R b);
+  [DllImport("gdi32.dll")] static extern bool PtInRegion(IntPtr r, int x, int y);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out R v, int n);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
+  // the shape a window has been given, and whether its corners are cut in it
+  public static string Shape(IntPtr h) { var g = CreateRectRgn(0, 0, 0, 0); int k = GetWindowRgn(h, g); R b, f, w; GetRgnBox(g, out b); DwmGetWindowAttribute(h, 9, out f, 16); GetWindowRect(h, out w); int nc = -1; DwmGetWindowAttribute(h, 1, out nc, 4);
+    return "kind " + k + " (0 none, 3 shaped), box " + b.L + "," + b.T + "-" + b.Rt + "," + b.B + ", top left cut " + !PtInRegion(g, b.L + 1, b.T + 1) + ", top right cut " + !PtInRegion(g, b.Rt - 2, b.T + 1) + ", bottom left cut " + !PtInRegion(g, b.L + 1, b.B - 2) + ", window " + w.L + "," + w.T + "-" + w.Rt + "," + w.B + ", frame " + f.L + "," + f.T + "-" + f.Rt + "," + f.B + ", drawn by the window manager " + nc + ", style " + GetWindowLong(h, -16).ToString("X") + ", ex " + GetWindowLong(h, -20).ToString("X"); }
   delegate bool EP(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EP p, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -58,7 +68,7 @@ Set-ItemProperty "HKCU:\Control Panel\Desktop" WallpaperStyle 10; Set-ItemProper
 Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "had a window: $($_.ProcessName) $($_.MainWindowTitle)"; [T]::ShowWindow($_.MainWindowHandle, 6) | Out-Null }
 $data = "$env:APPDATA\GlassDock"; Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $data | Out-Null
 $appearance = if ($Theme -eq "light") { 1 } else { 2 }
-@("Appearance=$appearance", "SetupOffered=True", "SetupDone=True", "FirstRun=False", "UpdateBanner=False", "IncludePreviewUpdates=False", "CornerTopLeft=5", "Magnify=False", "IconStyle=$Icons",
+@("Appearance=$appearance", "SetupOffered=True", "SetupDone=True", "FirstRun=False", "UpdateBanner=False", "IncludePreviewUpdates=False", "CornerTopLeft=5", "Magnify=False", "IconStyle=$Icons", "SmoothCorners=$Smooth",
   "pin=Finder|finder", "pin=Launchpad|launchpad", "pin=Notepad|$env:WINDIR\notepad.exe", "pin=Paint|$env:WINDIR\System32\mspaint.exe", "pin=Calculator|$env:WINDIR\System32\calc.exe", "pin=Terminal|$env:WINDIR\System32\cmd.exe", "pin=Settings|settings") | Set-Content "$data\settings.txt"
 $p = Start-Process "$App\bin\GlassDock.exe" -PassThru
 Start-Sleep 8
@@ -115,6 +125,14 @@ if ($Scene -eq "panels") {
   [T]::Key(0x12, $false); [T]::Key(0x20, $false); [T]::Key(0x20, $true); [T]::Key(0x12, $true); Start-Sleep 2
   [T]::Key(0x4E, $false); [T]::Key(0x4E, $true); [T]::Key(0x4F, $false); [T]::Key(0x4F, $true); Start-Sleep 2
   Shoot "9-spotlight"
+}
+if ($Scene -eq "corners") {
+  Notes
+  Start-Process explorer.exe "$env:WINDIR"; Start-Sleep 3
+  $e = [T]::Find("CabinetWClass", ""); if ($e -ne 0) { [T]::MoveWindow($e, 1000, 260, 760, 520, $true) | Out-Null }
+  Start-Sleep 3
+  "Notepad: $([T]::Shape($n))"; "Explorer: $([T]::Shape($e))"
+  Shoot "A-corners"
 }
 if ($p.HasExited) { "GLASSDOCK EXITED: $($p.ExitCode)" }
 "memory $([int]($p.WorkingSet64/1MB)) MB, processor $($p.TotalProcessorTime.TotalSeconds) s"
