@@ -23,13 +23,19 @@ namespace OpenDock
         // `order`: left to right, 0 close, 1 minimize, 2 green
         public WindowLights(double diameter, int[] order)
         {
-            Child = Row;
-            Row.Diameter = diameter; Row.GreenZooms = true;
-            Row.SetOrder((Atlas.Light)order[0], (Atlas.Light)order[1], (Atlas.Light)order[2]);
+            Child = Row; Row.GreenZooms = true;
+            Place(diameter, order);
             Row.Clicked += what => { if (Press != null) Press(what == Atlas.Light.Close ? 0 : what == Atlas.Light.Minimize ? 1 : 2); };
             hold.Tick += delegate { hold.Stop(); Row.LetGo(); Open(); };
             rest.Tick += delegate { rest.Stop(); if (onGreen && Mouse.LeftButton != MouseButtonState.Pressed) Open(); };
             Unloaded += delegate { hold.Stop(); rest.Stop(); };
+        }
+
+        // Another size or order, for a row that moves to the window's other side.
+        public void Place(double diameter, int[] order)
+        {
+            Row.Diameter = diameter;
+            Row.SetOrder((Atlas.Light)order[0], (Atlas.Light)order[1], (Atlas.Light)order[2]);
         }
 
         void Open() { if (Tiles != null) Tiles(); }
