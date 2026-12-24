@@ -67,6 +67,7 @@ namespace OpenDock
         public static bool CycleWindowsKey = true; // Alt+` cycles the front app's windows (macOS: Cmd+`)
         public static bool StageManager = false;   // Stage Manager: the app you're using in the middle, recent apps in a strip
         public static bool TrafficLights = true;   // Mac traffic lights over every app window's own buttons
+        public static bool MacTop = true;          // ...on the left, right on the window, with Windows' title bar out of sight (off: on the right, where Windows has its buttons)
         public static bool ScreenshotKeys = true;  // Ctrl+Shift+3 / 4 / 5: Mac-style screenshots to the Desktop
         public static string LockPasscode = "";    // the lock screen's passcode, hashed (see Passcode); empty = none
         public static bool CustomLockScreen = true;

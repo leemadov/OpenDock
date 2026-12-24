@@ -2146,6 +2146,7 @@ namespace OpenDock
             body.Children.Add(Heading("Windows"));
             var wins = Group(body);
             AddSwitch(wins, "Traffic lights on every app window", Settings.TrafficLights, v => Settings.TrafficLights = v);
+            AddSwitch(wins, "Lights on the left, no separate title bar", Settings.MacTop, v => Settings.MacTop = v);
             AddSwitch(wins, "Drag windows to screen edges to tile", Settings.DragTile, v => Settings.DragTile = v);
             AddSwitch(wins, "Hold Alt while dragging windows to tile", Settings.DragTileAlt, v => Settings.DragTileAlt = v);
             AddSwitch(wins, "Tiled windows have margins", Settings.TileMargins, v => Settings.TileMargins = v);
