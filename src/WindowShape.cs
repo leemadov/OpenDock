@@ -157,6 +157,33 @@ namespace OpenDock
         }
     }
 
+    // Windows whose frame Windows has stopped drawing (see WindowCorners: only then does a cut-out round the title bar's corners
+    // too). It then counts the invisible border you resize a window by as part of what you see; here it's taken off again.
+    static class BareFrames
+    {
+        struct Border { public int Left, Right, Bottom; public uint Dpi; }
+        static readonly Dictionary<IntPtr, Border> known = new Dictionary<IntPtr, Border>();
+
+        // Before the frame goes: how wide that border is.
+        public static void Measure(IntPtr h)
+        {
+            Native.RECT w, f; if (Off(h) || !ScreenMap.Frame(h, out w, out f)) return;
+            var b = new Border { Left = Edge(f.Left - w.Left), Right = Edge(w.Right - f.Right), Bottom = Edge(w.Bottom - f.Bottom), Dpi = TrafficLights.DpiOf(h) };
+            lock (known) { known[h] = b; if (known.Count > 200) foreach (var gone in new List<IntPtr>(known.Keys)) if (!Native.IsWindow(gone)) known.Remove(gone); }
+        }
+        static int Edge(int v) { return Math.Max(0, Math.Min(40, v)); }
+
+        static bool Off(IntPtr h) { int on; return Native.DwmGetWindowAttribute(h, 1 /* DWMWA_NCRENDERING_ENABLED */, out on, 4) == 0 && on == 0; }
+
+        public static void Trim(IntPtr h, ref Native.RECT r)
+        {
+            Border b; lock (known) if (!known.TryGetValue(h, out b)) return;
+            if (!Off(h)) return;
+            uint dpi = TrafficLights.DpiOf(h); double k = b.Dpi == 0 || dpi == 0 ? 1 : dpi / (double)b.Dpi;
+            r.Left += (int)Math.Round(b.Left * k); r.Right -= (int)Math.Round(b.Right * k); r.Bottom -= (int)Math.Round(b.Bottom * k);
+        }
+    }
+
     // Where windows are, in one kind of pixel. On a second display with another scale, Windows answers some questions in that
     // display's real pixels and others in GlassDock's own; mixing the two puts things in the wrong place.
     static class ScreenMap

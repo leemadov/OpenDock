@@ -256,7 +256,16 @@ namespace OpenDock
     // One window's cover for its title bar: right above it in the stack, under its lights.
     class TopBar
     {
-        IntPtr hwnd; string painted; bool shown; int X, Y;
+        IntPtr hwnd, over; string painted; bool shown; int X, Y;
+        public byte[] Picture; public int Width, Height;   // what it shows (premultiplied BGRA)
+        static readonly HashSet<IntPtr> covered = new HashSet<IntPtr>();
+        // Is there a cover over this window's title bar right now?
+        public static bool Over(IntPtr window) { return covered.Contains(window); }
+        void Mark(bool on)
+        {
+            if (on ? !covered.Add(over) : !covered.Remove(over)) return;
+            WindowCorners.CoverChanged(over);
+        }
 
         public void Show(IntPtr target, IntPtr lights, Native.RECT frame, int height, List<TopRules.Span> spans, string title, bool active, double radius, int rim, int room, double k)
         {
@@ -266,10 +275,11 @@ namespace OpenDock
             look.Append(w).Append('x').Append(height).Append(active).Append(radius).Append('/').Append(rim).Append('/').Append(room).Append(title);
             foreach (var s in spans) look.Append('|').Append(s.Left).Append(',').Append(s.Color);
             string now = look.ToString();
-            if (now != painted) { painted = now; Layered.Put(hwnd, frame.Left, frame.Top, w, height, TopArt.Paint(w, height, spans, title, active, radius, rim, room, k)); X = frame.Left; Y = frame.Top; }
+            if (now != painted) { painted = now; Picture = TopArt.Paint(w, height, spans, title, active, radius, rim, room, k); Width = w; Height = height; Layered.Put(hwnd, frame.Left, frame.Top, w, height, Picture); X = frame.Left; Y = frame.Top; }
             if (shown && X == frame.Left && Y == frame.Top && Native.GetWindow(hwnd, 2 /* GW_HWNDNEXT */) == target && Native.GetWindow(lights, 2) == hwnd) return;
             shown = true; X = frame.Left; Y = frame.Top;
             ScreenMap.Real(() => Native.SetWindowPos(hwnd, lights, X, Y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | 0x40 /* SHOWWINDOW */));
+            over = target; Mark(true);
         }
 
         public bool Is(IntPtr h) { return hwnd != IntPtr.Zero && h == hwnd; }
@@ -277,10 +287,10 @@ namespace OpenDock
         public void Hide()
         {
             if (!shown) return;
-            shown = false;
+            shown = false; Mark(false);
             Native.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, 0x80 /* HIDEWINDOW */ | Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | 0x4 /* NOZORDER */);
         }
 
-        public void Close() { shown = false; if (hwnd != IntPtr.Zero) Layered.DestroyWindow(hwnd); hwnd = IntPtr.Zero; painted = null; }
+        public void Close() { if (shown) { shown = false; Mark(false); } if (hwnd != IntPtr.Zero) Layered.DestroyWindow(hwnd); hwnd = IntPtr.Zero; painted = null; }
     }
 }

@@ -61,7 +61,13 @@ namespace OpenDock
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
         [DllImport("gdi32.dll")] public static extern IntPtr CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
         [DllImport("user32.dll")] public static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
-        [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT value, int size);
+        [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetWindowBounds(IntPtr h, int attr, out RECT value, int size);
+        public static int DwmGetWindowAttribute(IntPtr h, int attr, out RECT value, int size)
+        {
+            int result = DwmGetWindowBounds(h, attr, out value, size);
+            if (result == 0 && attr == 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */) BareFrames.Trim(h, ref value);
+            return result;
+        }
         [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
         [DllImport("gdi32.dll")] public static extern uint GetPixel(IntPtr dc, int x, int y);
         [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
