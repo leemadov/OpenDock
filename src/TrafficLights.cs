@@ -827,7 +827,7 @@ namespace OpenDock
             resample.Tick += delegate { resample.Stop(); sampled = DateTime.MinValue; Follow(); };
             // keeps looking at the title bar under the lights (its colour changes: active / inactive, a tab, a theme)
             // the front window's title bar twice a second (it changes most: hover, tabs, focus); the rest every 3 s
-            watch.Tick += delegate { if (tracking && !ScreenMap.InMoveSize(target)) Tracking(false);   // (let go without a word)
+            watch.Tick += delegate { if (tracking && !hauling && !ScreenMap.InMoveSize(target)) Tracking(false);   // (let go without a word)
                 if (!Gone && shownOnce && !concealed && !tracking && !suspended && !unplaced && (active || (DateTime.UtcNow - sampled).TotalSeconds > 1.5)) Follow();
                 if (lastBar != null && (DateTime.UtcNow - refreshed).TotalSeconds > 6)   // a fresh brush now and then: a layered window that went black after a graphics reset paints itself again
                 { refreshed = DateTime.UtcNow; patch.Background = Fill(lastBar); } };
@@ -909,7 +909,31 @@ namespace OpenDock
             }
             Native.SetForegroundWindow(target);
             ReleaseCapture();
-            Native.PostMessage(target, 0x00A1 /* WM_NCLBUTTONDOWN */, (IntPtr)2 /* HTCAPTION */, Pointer());
+            Native.PostMessage(target, 0x0112 /* WM_SYSCOMMAND */, (IntPtr)0xF012 /* move, by its title bar */, Pointer());
+            // The app moves itself, with everything Windows does on the way (snapping). One that doesn't take the button for
+            // pressed, since it was pressed over the lights, is moved along with the pointer instead.
+            grabbed = Pointer(); grabTime = DateTime.UtcNow; hauling = false;
+            if (haul == null) { haul = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(8) }; haul.Tick += delegate { Haul(); }; }
+            haul.Start();
+        }
+
+        DispatcherTimer haul; IntPtr grabbed; DateTime grabTime; bool hauling; Native.RECT hauledFrom; string lastDrag = "";
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+        void Haul()
+        {
+            bool down = GetAsyncKeyState(GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0 ? 2 : 1) < 0;
+            if (Gone || !down || !Native.IsWindow(target)) { haul.Stop(); if (hauling) { hauling = false; if (!Gone) Tracking(false); } return; }
+            if (!hauling)
+            {
+                if (ScreenMap.InMoveSize(target)) { haul.Stop(); lastDrag = "by itself"; return; }
+                if ((DateTime.UtcNow - grabTime).TotalMilliseconds < 90 || Native.IsZoomed(target)) return;
+                hauling = true; lastDrag = "along with the pointer"; hauledFrom = ScreenMap.Real(() => { Native.RECT w; Native.GetWindowRect(target, out w); return w; });
+                Tracking(true);
+            }
+            long a = grabbed.ToInt64(), b = Pointer().ToInt64();
+            int dx = (short)(b & 0xFFFF) - (short)(a & 0xFFFF), dy = (short)(b >> 16 & 0xFFFF) - (short)(a >> 16 & 0xFFFF);
+            ScreenMap.Real(() => Native.SetWindowPos(target, IntPtr.Zero, hauledFrom.Left + dx, hauledFrom.Top + dy, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | 0x4 /* NOZORDER */ | 0x4000 /* ASYNCWINDOWPOS */));
         }
         [DllImport("user32.dll")] static extern bool ReleaseCapture();
         static IntPtr Pointer() { var p = new Native.POINT(); ScreenMap.Real(() => Native.GetCursorPos(out p)); return (IntPtr)((p.Y << 16) | (p.X & 0xFFFF)); }
@@ -1278,8 +1302,8 @@ namespace OpenDock
                 if (lastBar != null) using (var f = System.IO.File.Create(png)) { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(lastBar)); e.Save(f); }
             }
             catch { }
-            return string.Format("{0} patch={1},{2} {3}x{4} left={14} bar={15} concealed={5} suspended={6} unplaced={7} misses={8} active={9} black={10} hasPicture={11} sampledAgo={12:N1}s source={13}",
-                t.ToInt64(), lastX, lastY, lastW, lastH, concealed, suspended, unplaced, Misses, active, judge.WasBlack, lastBar != null, (DateTime.UtcNow - sampled).TotalSeconds, lastSource, head.Left, head.Bar);
+            return string.Format("{0} patch={1},{2} {3}x{4} left={14} bar={15} concealed={5} suspended={6} unplaced={7} misses={8} active={9} black={10} hasPicture={11} sampledAgo={12:N1}s source={13} dragged={16}",
+                t.ToInt64(), lastX, lastY, lastW, lastH, concealed, suspended, unplaced, Misses, active, judge.WasBlack, lastBar != null, (DateTime.UtcNow - sampled).TotalSeconds, lastSource, head.Left, head.Bar, lastDrag);
         }
         DateTime moved = DateTime.MinValue;
 

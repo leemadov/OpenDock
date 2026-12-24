@@ -69,6 +69,7 @@ if ($MacTop -eq "True" -and $m -ne 0) {
   $a = [U]::Frame($m); [U]::Drag($a.Rt - 60, $a.T + 15, 70, 30); $b = [U]::Frame($m)
   Step "drag where Windows' buttons are" (($b.L - $a.L) -gt 40 -and ($b.T - $a.T) -gt 15)
   $a = $b; [U]::Drag($a.L + 400, $a.T + 15, -70, -30); $b = [U]::Frame($m)
+  [U]::Dump(); Get-Content "$data\lights.txt" | Select-String "^$m "
   Step "drag the middle of the title bar" (($a.L - $b.L) -gt 40)
   $a = $b; [U]::Drag($a.L + 78, $a.T + 24, 60, 20); $b = [U]::Frame($m)
   Step "drag beside the lights" (($b.L - $a.L) -gt 30)
@@ -85,7 +86,7 @@ if ($MacTop -eq "True" -and $m -ne 0) {
   $b = [U]::Frame($m); [T]::SetForegroundWindow($m) | Out-Null; Start-Sleep 2; [T]::Lift(); [T]::Go($b.L + 400, $b.T + 15); Start-Sleep -m 200; [T]::Down()
   for ($i = 1; $i -le 40; $i++) { [T]::Go($b.L + 400 + 12 * $i, $b.T + 15 + 4 * $i); Start-Sleep -m 8; if ($i -eq 30) { [T]::Shot("$Out\5-while-dragging.png") } }
   [T]::Up(); Start-Sleep 9
-  $before = [U]::Say($m)
+  $before = [U]::Say($m); [U]::Dump(); Get-Content "$data\lights.txt" | Select-String "^$m "
   # GlassDock gone without a goodbye: every window as Windows draws it
   if ($p.HasExited) { "GLASSDOCK EXITED EARLY: $($p.ExitCode)" }
   Get-Process GlassDock -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -m 900; [T]::Shot("$Out\6-glassdock-killed.png")
@@ -93,4 +94,11 @@ if ($MacTop -eq "True" -and $m -ne 0) {
 }
 if (Test-Path "$data\error.log") { "error.log:"; Get-Content "$data\error.log" | Select-Object -First 40; Copy-Item "$data\error.log" "$Out\error.log" }
 Get-Process GlassDock, notepad, regedit, msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+# the pictures in the log as well, for reading them back without the download
+foreach ($f in Get-ChildItem $Out -Include *.jpg, windows.txt -Recurse) {
+  "@@begin $($f.Name)"
+  $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
+  for ($i = 0; $i -lt $b.Length; $i += 8000) { "@@" + $b.Substring($i, [Math]::Min(8000, $b.Length - $i)) }
+  "@@end"
+}
 exit 0
