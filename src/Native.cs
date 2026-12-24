@@ -46,6 +46,8 @@ namespace OpenDock
         [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc cb, uint pid, uint tid, uint flags);
         [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
         [DllImport("user32.dll")] public static extern bool LockWorkStation();
+        [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int MessageBox(IntPtr owner, string text, string caption, uint type);
         [DllImport("user32.dll")] public static extern bool ExitWindowsEx(uint flags, uint reason);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessage(string s);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint action, uint param, StringBuilder sb, uint winIni);
@@ -61,7 +63,13 @@ namespace OpenDock
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
         [DllImport("gdi32.dll")] public static extern IntPtr CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
         [DllImport("user32.dll")] public static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
-        [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT value, int size);
+        [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetWindowBounds(IntPtr h, int attr, out RECT value, int size);
+        public static int DwmGetWindowAttribute(IntPtr h, int attr, out RECT value, int size)
+        {
+            int result = DwmGetWindowBounds(h, attr, out value, size);
+            if (result == 0 && attr == 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */) BareFrames.Trim(h, ref value);
+            return result;
+        }
         [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
         [DllImport("gdi32.dll")] public static extern uint GetPixel(IntPtr dc, int x, int y);
         [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
@@ -81,6 +89,12 @@ namespace OpenDock
             var t = System.Threading.Tasks.Task.Run(() => { var c = copy; res = SHAppBarMessage(msg, ref c); copy = c; });
             if (!t.Wait(timeout)) return IntPtr.Zero;
             d = copy; return res;
+        }
+        // Is there a taskbar, and does it answer right now? (At sign-in GlassDock can be up before Explorer is.)
+        public static bool ShellReady()
+        {
+            IntPtr r, bar = FindWindow("Shell_TrayWnd", null);
+            return bar != IntPtr.Zero && SendMessageTimeout(bar, 0 /* WM_NULL */, IntPtr.Zero, IntPtr.Zero, 2 /* ABORTIFHUNG */, 200, out r) != IntPtr.Zero;
         }
         public const uint ABM_NEW = 0, ABM_REMOVE = 1, ABM_QUERYPOS = 2, ABM_SETPOS = 3, ABM_GETSTATE = 4, ABM_WINDOWPOSCHANGED = 9, ABM_SETSTATE = 10;
         public const uint ABE_LEFT = 0, ABE_TOP = 1, ABE_RIGHT = 2, ABE_BOTTOM = 3;

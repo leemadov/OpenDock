@@ -265,7 +265,8 @@ namespace OpenDock
             catch { px = null; }
             bright = px != null ? GlassPanel.Bright(px) : !Theme.Dark;
             var tint = Theme.Tint(bright ? "#40FFFFFF" : "#26FFFFFF");
-            card.Background = px != null ? GlassPanel.TileGlass(px, pw, ph, new Rect(M, M, W, H), H / 2, d, tint) : Glass.WallpaperPane(Theme.Tint(bright ? "#B8F6F6F8" : "#B82A2A2D"), new Rect(left + M, top + M, W, H));
+            if (px != null) Liquid.Bare(card);
+            card.Background = px != null ? GlassPanel.TileGlass(px, pw, ph, new Rect(M, M, W, H), H / 2, d, tint, false, false, bright) : Glass.WallpaperPane(Theme.Tint(bright ? "#B8F6F6F8" : "#B82A2A2D"), new Rect(left + M, top + M, W, H));
             // dark marks over a bright backdrop, white over a dark one
             ink = bright ? Theme.B("#E6000000") : Brushes.White;
             off = bright ? new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)) : new SolidColorBrush(Color.FromArgb(0x42, 255, 255, 255));

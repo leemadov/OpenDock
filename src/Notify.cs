@@ -62,14 +62,13 @@ namespace OpenDock
         static readonly HashSet<uint> seen = new HashSet<uint>();
         static DispatcherTimer poll;
         static bool first = true, busy;
+        static int reads;
 
+        // Access is looked at before every read, not just here: it can be taken away (or given) in Windows Settings
+        // while GlassDock runs. WindowsBanners hears how each read went and only then hides Windows' own pop-ups.
         public static void Start()
         {
-            try
-            {
-                listener = UserNotificationListener.Current;
-                if (listener.GetAccessStatus() != UserNotificationListenerAccessStatus.Allowed) { listener = null; return; }
-            }
+            try { listener = UserNotificationListener.Current; }
             catch (Exception ex) { App.Log("notification listener unavailable: " + ex.Message); listener = null; return; }
             poll = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
             poll.Tick += delegate { Check(); };
@@ -81,25 +80,30 @@ namespace OpenDock
         {
             if (listener == null || busy || !Settings.Banners) return;
             busy = true;
+            int read = ++reads;
+            Action<string> failed = why => { if (busy && read == reads) { busy = false; WindowsBanners.ReadFailed(why); } };
             try
             {
+                if (listener.GetAccessStatus() != UserNotificationListenerAccessStatus.Allowed) { busy = false; WindowsBanners.ReadDenied(); return; }
                 WinRT.Then(listener.GetNotificationsAsync(NotificationKinds.Toast), list =>
                 {
-                    busy = false;
+                    if (read == reads) busy = false;
+                    bool shownByWindows = !WindowsBanners.CanRead;   // what came in while GlassDock couldn't read: Windows showed it itself
+                    WindowsBanners.ReadWorked();
                     var fresh = new List<UserNotification>();
                     foreach (var n in list) if (seen.Add(n.Id) && !first) fresh.Add(n);
                     first = false;
-                    foreach (var n in fresh.OrderBy(x => x.CreationTime)) Mirror(n);
-                });
+                    foreach (var n in fresh.OrderBy(x => x.CreationTime)) Mirror(n, !shownByWindows);
+                }, () => failed("Windows refused"));
             }
-            catch (Exception ex) { busy = false; App.Log(ex); }
-            // WinRT.Then drops failures silently; never stay stuck waiting for one.
+            catch (Exception ex) { failed(ex.Message); return; }
+            // Some reads never answer at all; never stay stuck waiting for one.
             var reset = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-            reset.Tick += delegate { reset.Stop(); busy = false; };
+            reset.Tick += delegate { reset.Stop(); failed("no answer"); };
             reset.Start();
         }
 
-        static void Mirror(UserNotification n)
+        static void Mirror(UserNotification n, bool banner)
         {
             string app = null, aumid = null;
             try { app = n.AppInfo.DisplayInfo.DisplayName; aumid = n.AppInfo.AppUserModelId; } catch { }
@@ -119,7 +123,7 @@ namespace OpenDock
                 note.Open = () => Launcher.Open("app:" + id);
                 Icons.Get("shell:AppsFolder\\" + id, true, img => { note.Icon = img; Banner.IconLoaded(note); });
             }
-            Post(note);
+            Post(note, banner);
         }
     }
 
@@ -354,7 +358,9 @@ namespace OpenDock
                 double k = d / scale;
                 double lh, la;
                 Liquid.Strength(at.Height, out lh, out la);
-                card.Background = Glass.Slice(Liquid.Smear(Liquid.Lens(px, pw, ph, new Rect(Margin2 * k, Margin2 * k, at.Width * k, at.Height * k), 20 * k, lh * k, la * Liquid.Pull * k, false, 0, 1.5, 0, 1, Liquid.Falloff), 20 * k, lh * k, Liquid.RimSmear * k), new Rect(0, 0, 1, 1), Theme.Tint(bright ? "#40FFFFFF" : "#26FFFFFF"));
+                Liquid.Bare(card);
+                if (Liquid.Own) card.Background = GlassPanel.TileGlass(px, pw, ph, new Rect(Margin2, Margin2, at.Width, at.Height), 20, k, Theme.Tint(bright ? "#40FFFFFF" : "#26FFFFFF"), false, false, bright);
+                else card.Background = Glass.Slice(Liquid.Smear(Liquid.Lens(px, pw, ph, new Rect(Margin2 * k, Margin2 * k, at.Width * k, at.Height * k), 20 * k, lh * k, la * Liquid.Pull * k, false, 0, 1.5, 0, 1, Liquid.Falloff), 20 * k, lh * k, Liquid.RimSmear * k), new Rect(0, 0, 1, 1), Theme.Tint(bright ? "#40FFFFFF" : "#26FFFFFF"));
             }
             else card.Background = Glass.WallpaperPane(Theme.Tint(bright ? "#B8F6F6F8" : "#B82A2A2D"), at);
             var fg = bright ? Theme.B("#E6000000") : Brushes.White;

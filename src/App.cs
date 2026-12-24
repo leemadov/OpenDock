@@ -4,8 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security;
-using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
@@ -31,6 +29,7 @@ namespace OpenDock
         public static bool FinderListView = false;
         public static bool FolderIconsInWindows = false;   // a folder's colour and symbol from Finder also show in Windows (desktop, Explorer)
         public static bool RoundOtherWindows = true;   // the corner radius applies to other apps' windows too
+        public static bool SmoothCorners = false;      // rounded windows get a smooth edge and a shadow, drawn behind them
         public static int WindowCorner = 20;          // corner radius (px) of GlassDock's own small windows; 8 = Windows 11's own
         public static bool FinderGallery = false;     // Finder's Gallery view (a big preview over a strip)
         public static int IconRevision = 0;
@@ -66,6 +65,7 @@ namespace OpenDock
         public static bool CycleWindowsKey = true; // Alt+` cycles the front app's windows (macOS: Cmd+`)
         public static bool StageManager = false;   // Stage Manager: the app you're using in the middle, recent apps in a strip
         public static bool TrafficLights = true;   // Mac traffic lights over every app window's own buttons
+        public static bool MacTop = true;          // ...on the left, right on the window, with Windows' title bar out of sight (off: on the right, where Windows has its buttons)
         public static bool ScreenshotKeys = true;  // Ctrl+Shift+3 / 4 / 5: Mac-style screenshots to the Desktop
         public static string LockPasscode = "";    // the lock screen's passcode, hashed (see Passcode); empty = none
         public static bool CustomLockScreen = true;
@@ -173,61 +173,20 @@ namespace OpenDock
         }
 
         public static void Apply() { Save(); if (Changed != null) Changed(); }
-
-        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        public static bool LaunchAtLogin
-        {
-            get { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && (k.GetValue("GlassDock") != null || k.GetValue("OpenDock") != null); }
-            set
-            {
-                using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
-                {
-                    k.DeleteValue("OpenDock", false);   // its name before GlassDock
-                    if (value) k.SetValue("GlassDock", "\"" + Assembly.GetExecutingAssembly().Location + "\"");
-                    else k.DeleteValue("GlassDock", false);
-                }
-                LogonTask(value);
-            }
-        }
-
-        // Windows holds back "Run" entries and starts them in batches minutes after sign-in when there are many
-        // startup apps. A per-user logon task starts OpenDock right away (no admin needed when it's defined for
-        // the current user only). The Run entry stays as a fallback; the second copy just exits (single instance).
-        public static void LogonTask(bool on)
-        {
-            try
-            {
-                string args;
-                if (on)
-                {
-                    string user = SecurityElement.Escape(System.Security.Principal.WindowsIdentity.GetCurrent().Name);
-                    string xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">"
-                        + "<RegistrationInfo><Description>Starts GlassDock as soon as you sign in.</Description></RegistrationInfo>"
-                        + "<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + user + "</UserId></LogonTrigger></Triggers>"
-                        + "<Principals><Principal id=\"Author\"><UserId>" + user + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>"
-                        + "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
-                        + "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>"
-                        + "<Actions Context=\"Author\"><Exec><Command>" + SecurityElement.Escape(Assembly.GetExecutingAssembly().Location) + "</Command></Exec></Actions></Task>";
-                    string file = Path.Combine(Path.GetTempPath(), "GlassDock-logon-task.xml");
-                    File.WriteAllText(file, xml, Encoding.Unicode);
-                    args = "/create /tn GlassDock /f /xml \"" + file + "\"";
-                }
-                else args = "/delete /tn GlassDock /f";
-                var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", args) { CreateNoWindow = true, UseShellExecute = false });
-                p.WaitForExit(10000);
-                if (on) try { File.Delete(Path.Combine(Path.GetTempPath(), "GlassDock-logon-task.xml")); } catch { }
-                // and the task from before the rename
-                var old = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", "/delete /tn OpenDock /f") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true });
-                old.WaitForExit(10000);
-            }
-            catch (Exception ex) { App.Log(ex); }
-        }
     }
 
     // Reserves screen space like the Windows taskbar does, so maximized windows stop at the menu bar / dock.
+    // Explorer hands that space out and may not be up yet, or be too busy to answer (at sign-in, above all). The bar
+    // then goes where it belongs from the screen's own size, and asks again until Explorer says yes.
     class AppBar
     {
         readonly IntPtr hwnd; readonly uint msg; readonly Func<Native.RECT> bounds; uint edge; bool registered; int thickness; bool placing;
+        bool wanted;    // space should be reserved, whether or not Explorer has agreed yet
+        bool unsure;    // an unanswered request may still have gone through, and Explorer refuses a second one: take it back first
+        int refusals; readonly DispatcherTimer again = new DispatcherTimer();
+        internal delegate IntPtr ShellCall(uint message, ref Native.APPBARDATA data);
+        internal static ShellCall Shell = (uint message, ref Native.APPBARDATA data) => Native.AppBar(message, ref data);   // (replaced in the checks)
+        internal static Func<bool> ShellReady = Native.ShellReady;
         public Action<bool> FullScreen;
         public Action<Native.RECT> Placed;
         public bool IsPlacing { get { return placing; } }
@@ -239,6 +198,7 @@ namespace OpenDock
             this.bounds = bounds ?? (() => DisplayLayout.Selected.Bounds);
             msg = Native.RegisterWindowMessage("OpenDockAppBar");
             HwndSource.FromHwnd(hwnd).AddHook(Hook);
+            again.Tick += delegate { Retry(); };
         }
 
         Native.APPBARDATA Data() { return new Native.APPBARDATA { cbSize = Marshal.SizeOf(typeof(Native.APPBARDATA)), hWnd = hwnd, uCallbackMessage = msg, uEdge = edge }; }
@@ -249,40 +209,64 @@ namespace OpenDock
             placing = true;
             try
             {
-                thickness = px;
+                thickness = px; wanted = true;
+                if (!registered) Register();
                 var d = Data();
-                if (!registered) { registered = Native.AppBar(Native.ABM_NEW, ref d) != IntPtr.Zero; }
-                if (!registered) { App.Log("Appbar registration failed"); return; }
                 d.rc = bounds();
-                Native.AppBar(Native.ABM_QUERYPOS, ref d);
+                if (registered) Shell(Native.ABM_QUERYPOS, ref d);
                 if (edge == Native.ABE_TOP) d.rc.Bottom = d.rc.Top + px;
                 else if (edge == Native.ABE_BOTTOM) d.rc.Top = d.rc.Bottom - px;
                 else if (edge == Native.ABE_LEFT) d.rc.Right = d.rc.Left + px;
                 else d.rc.Left = d.rc.Right - px;
-                Native.AppBar(Native.ABM_SETPOS, ref d);
+                if (registered) Shell(Native.ABM_SETPOS, ref d);
                 if (Placed != null) Placed(d.rc);
             }
             finally { placing = false; }
+        }
+
+        void Register()
+        {
+            var d = Data();
+            if (unsure) { Shell(Native.ABM_REMOVE, ref d); d = Data(); }
+            registered = Shell(Native.ABM_NEW, ref d) != IntPtr.Zero;
+            unsure = !registered;
+            again.Stop();
+            if (registered) { if (refusals > 0) App.Log("Appbar registered (failed before that: " + refusals + ")"); refusals = 0; return; }
+            if (refusals++ == 0) App.Log("Appbar registration failed; placed without Explorer, trying again");
+            again.Interval = TimeSpan.FromSeconds(Math.Min(30, 1 << Math.Min(refusals, 5)));   // 2, 4, 8... at most every 30 s: each try can hold the UI up for a moment
+            again.Start();
+        }
+
+        // Only bothers Explorer once it answers, so a hung one costs next to nothing.
+        internal void Retry()
+        {
+            if (!wanted || registered) { again.Stop(); return; }
+            if (!ShellReady()) return;
+            Register();
+            if (registered) Reserve(thickness);   // (still refused: it stays where it is)
         }
 
         public void SetEdge(uint value) { if (edge != value) { Remove(); edge = value; } }
 
         public void Remove()
         {
-            if (!registered) return;
-            registered = false;
+            wanted = false; again.Stop(); refusals = 0;
+            if (!registered && !unsure) return;
+            registered = unsure = false;
             var d = Data();
-            Native.AppBar(Native.ABM_REMOVE, ref d);
+            Shell(Native.ABM_REMOVE, ref d);
         }
 
-        public void Reregister() { if (registered) { registered = false; Reserve(thickness); } }
+        // Explorer has (re)started. Windows also says so when only the display scaling changed: the old registration is
+        // then still there, so it's taken back first.
+        public void Reregister() { if (wanted) { registered = false; unsure = true; Reserve(thickness); } }
 
         IntPtr Hook(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled)
         {
             if (m == 0x0047 /* WM_WINDOWPOSCHANGED */ && registered && !placing)
             {
                 var data = Data();
-                Native.AppBar(Native.ABM_WINDOWPOSCHANGED, ref data);
+                Shell(Native.ABM_WINDOWPOSCHANGED, ref data);
             }
             if (m == msg)
             {
@@ -357,9 +341,12 @@ namespace OpenDock
         public static void Release()
         {
             if (!hidden) return;
-            foreach (var b in Bars()) Native.ShowWindow(b, Native.SW_SHOW);
+            ShowAgain();
             hidden = false;
         }
+
+        // (also for a GlassDock that didn't hide it itself: the one that did has stopped)
+        public static void ShowAgain() { foreach (var b in Bars()) Native.ShowWindow(b, Native.SW_SHOW); }
 
         // Turning the setting off puts the taskbar back exactly as it was.
         public static void Restore()
@@ -394,11 +381,14 @@ namespace OpenDock
         static DispatcherTimer refresh;
         static bool cleaned;
 
+        const string OneInstance = "OpenDock.SingleInstance";
+
         [STAThread]
         static void Main(string[] args)
         {
+            if (args.Contains("--recover")) { Recover(); return; }
             bool first;
-            using (var mutex = new Mutex(true, "OpenDock.SingleInstance", out first))
+            using (var mutex = new Mutex(true, OneInstance, out first))
             {
                 if (!first && args.Contains("--restart"))
                 {
@@ -502,7 +492,9 @@ namespace OpenDock
                     bool again = MayRestart();
                     Log(again ? "UI unresponsive for ~12s; restarting" : "UI unresponsive again; restarted too often, so stopping");
                     Emergency();
-                    if (again) System.Diagnostics.Process.Start(Assembly.GetExecutingAssembly().Location, "--restart");
+                    // a fresh copy also puts back everything else as it starts; when there won't be one, a helper does
+                    try { System.Diagnostics.Process.Start(Assembly.GetExecutingAssembly().Location, again ? "--restart" : "--recover"); }
+                    catch (Exception ex) { Log(ex); }   // (the stuck copy goes either way)
                     System.Diagnostics.Process.GetCurrentProcess().Kill();   // the stuck thread can't run a clean exit
                 }
             }) { IsBackground = true, Name = "GlassDock watchdog" };
@@ -510,12 +502,45 @@ namespace OpenDock
         }
 
         // What can be put right from outside the stuck UI thread before the process goes: the taskbar comes back,
-        // and a lock screen that was up hands over to Windows' own lock.
+        // and a lock screen that was up hands over to Windows' own lock. (The rest: Recover, or the next start.)
         static void Emergency()
         {
             try { if (LockScreen.Active) Native.LockWorkStation(); } catch { }
             try { Taskbar.Release(); } catch { }
             try { FocusMode.Suspend(); } catch { }
+        }
+
+        // "GlassDock.exe --recover": GlassDock hung once too often and won't be restarted. Once it's gone, this puts back what
+        // it had written down but couldn't undo from outside its stuck thread, and says what happened.
+        static void Recover()
+        {
+            Native.SetProcessDPIAware();   // window positions were saved in real pixels
+            bool done;
+            using (var mutex = new Mutex(false, OneInstance))
+            {
+                bool mine;
+                try { mine = mutex.WaitOne(15000); } catch (AbandonedMutexException) { mine = true; }   // the hung copy is gone
+                if (!mine) return;   // a GlassDock is running after all: it puts things back itself
+                Settings.Load();
+                // off to the side: Explorer (its desktop icons) may be what hung, and the message below should still come
+                var work = new Thread(PutBackSaved) { IsBackground = true };
+                work.Start();
+                done = work.Join(10000);
+                mutex.ReleaseMutex();
+            }
+            Native.MessageBox(IntPtr.Zero, "GlassDock kept getting stuck, so it has closed instead of starting again.\n\n"
+                + (done ? "The Windows taskbar, notifications, windows and desktop icons it had changed should be back as they were. " : "Not everything it had changed could be put back; opening GlassDock and quitting it does the rest. ")
+                + "You can open GlassDock again whenever you like.\n\nWhat happened is in " + Settings.LogFile, "GlassDock", 0x30 /* warning */ | 0x10000 /* SETFOREGROUND */ | 0x40000 /* TOPMOST */);
+        }
+
+        static void PutBackSaved()
+        {
+            if (Settings.HideTaskbar) PutBack("Taskbar", Taskbar.ShowAgain);
+            PutBack("Focus", FocusMode.Suspend);
+            PutBack("Windows' pop-ups", WindowsBanners.Recover);
+            PutBack("Stage Manager", StageManager.Recover);
+            PutBack("Window corners", WindowCorners.Recover);
+            PutBack("Desktop icons", CustomDesktop.RestoreWindows);
         }
 
         // No more than 3 automatic restarts in 10 minutes: a hang that comes back every time (a dead network drive,
@@ -559,7 +584,7 @@ namespace OpenDock
             // watched from the start: a startup stuck on another program (a hung taskbar) gets a fresh copy too
             StartWatchdog(Dispatcher.CurrentDispatcher);
             Safe("Color profile", ColorProfiles.Apply);
-            if (Settings.LaunchAtLogin) System.Threading.Tasks.Task.Run(() => Settings.LaunchAtLogin = true);   // (also moves an OpenDock-era start to GlassDock)   // upgrade older "Run"-only installs; keeps the path current
+            if (LoginItem.Chosen) System.Threading.Tasks.Task.Run(new Action(LoginItem.Repair));
             // Hidden top-level window: receives hotkeys and the TaskbarCreated broadcast (Explorer restarts).
             msgWindow = new HwndSource(new HwndSourceParameters("OpenDockHost") { WindowStyle = unchecked((int)0x80000000), Width = 0, Height = 0 });
             uint taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
@@ -589,8 +614,8 @@ namespace OpenDock
                 if (m == taskbarCreated) Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
                 {
                     if (Settings.HideTaskbar) Taskbar.Hide();
-                    if (MenuBar != null) MenuBar.Bar.Reregister();
-                    foreach (var dock in Docks) dock.Bar.Reregister();
+                    if (MenuBar != null && MenuBar.Bar != null) MenuBar.Bar.Reregister();   // (none while the menu bar is off)
+                    foreach (var dock in Docks) if (dock.Bar != null) dock.Bar.Reregister();
                 }), DispatcherPriority.Background);
                 return IntPtr.Zero;
             });
@@ -828,20 +853,24 @@ namespace OpenDock
         {
             if (cleaned) return;
             cleaned = true;
-            try
-            {
-                ColorProfiles.Stop();
-                FocusMode.Suspend();
-                StageManager.Shutdown();   // every window back where it was
-                TrafficLights.Shutdown();
-                WindowCorners.Restore();   // every window Windows draws again as it was
-                WindowsBanners.Restore();  // every app's Windows pop-up as it was
-                CustomDesktop.RestoreWindows();  // Windows' own desktop icons back
-                foreach (var dock in Docks) if (dock.Bar != null) dock.Bar.Remove();
-                if (MenuBar != null) MenuBar.Bar.Remove();
-                if (Settings.HideTaskbar) Taskbar.Release(); else Taskbar.Restore();
-            }
-            catch (Exception ex) { Log(ex); }
+            // the taskbar first: whatever happens to the rest, there's a way to reach your windows
+            PutBack("Taskbar", () => { if (Settings.HideTaskbar) Taskbar.Release(); else Taskbar.Restore(); });
+            PutBack("Color profile", ColorProfiles.Stop);
+            PutBack("Focus", FocusMode.Suspend);
+            PutBack("Stage Manager", StageManager.Shutdown);   // every window back where it was
+            PutBack("Traffic lights", TrafficLights.Shutdown);
+            PutBack("Window corners", WindowCorners.Restore);   // every window Windows draws again as it was
+            PutBack("Windows' pop-ups", WindowsBanners.Restore);  // every app's Windows pop-up as it was
+            PutBack("Desktop icons", CustomDesktop.RestoreWindows);  // Windows' own desktop icons back
+            foreach (var dock in Docks.ToList()) { var bar = dock.Bar; if (bar != null) PutBack("Dock space", bar.Remove); }
+            if (MenuBar != null && MenuBar.Bar != null) PutBack("Menu bar space", MenuBar.Bar.Remove);
+        }
+
+        // One thing that can't be put back mustn't keep the others from it. (After a crash, cleaning up can run on
+        // another thread than the windows', where closing one throws.)
+        internal static void PutBack(string what, Action undo)
+        {
+            try { undo(); } catch (Exception ex) { Log(what + " couldn't be put back: " + ex); }
         }
 
         public static void Log(object ex)

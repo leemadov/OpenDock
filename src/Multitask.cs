@@ -503,7 +503,7 @@ namespace OpenDock
         }
 
         // After a crash: put back every window that was off stage.
-        static void Recover()
+        public static void Recover()
         {
             try
             {

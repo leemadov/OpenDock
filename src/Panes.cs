@@ -49,11 +49,12 @@ namespace OpenDock
         static void OffUi(Action a) { Task.Run(a); }
 
         // A switch that changes a system setting (not an OpenDock one).
-        static void Toggle(Panel p, string label, bool value, Action<bool> set)
+        static CheckBox Toggle(Panel p, string label, bool value, Action<bool> set)
         {
             var cb = new CheckBox { Content = Text(label, 13, "Fg"), IsChecked = value, Style = (Style)Application.Current.Resources["Switch"], Cursor = Cursors.Hand };
             cb.Click += delegate { set(cb.IsChecked == true); };
             Row(p, cb);
+            return cb;
         }
 
         // A slider that applies its value after you stop moving it for a moment (some settings are slow to write).
@@ -703,7 +704,22 @@ namespace OpenDock
         void LoginItems(StackPanel body)
         {
             var g = Group(body);
-            Toggle(g, "Open GlassDock at login", Settings.LaunchAtLogin, v => Settings.LaunchAtLogin = v);
+            // Shows what Windows will really do at the next sign-in, and what's in the way if it won't.
+            CheckBox sw = null; bool touched = false;
+            var problem = new StackPanel();
+            Action<LoginItem.State> show = s =>
+            {
+                sw.IsChecked = s.On; sw.IsEnabled = true;
+                problem.Children.Clear();
+                if (s.Problem != null) Note(problem, s.Problem);
+            };
+            sw = Toggle(g, "Open GlassDock at login", LoginItem.Chosen, v =>
+            {
+                touched = true; sw.IsEnabled = false;
+                Task.Run(() => LoginItem.Set(v)).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => show(t.Result))));
+            });
+            body.Children.Add(problem);
+            if (!indexing) Task.Run(() => LoginItem.Now()).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => { if (!touched) show(t.Result); })));
             Load(body, Sys.StartupItems, (items, slot) =>
             {
                 if (items.Count == 0) return;
@@ -852,6 +868,17 @@ namespace OpenDock
         // Only close works in About This Mac; minimize and zoom are hollow, disabled circles.
         void Lights()
         {
+            if (WindowLights.On)
+            {
+                var own = new WindowLights(WindowLights.Diameter, new[] { 0, 1, 2 });
+                own.Show(true, Theme.Dark, false, false, 0);
+                own.Row.Disable(Atlas.Light.Minimize, true); own.Row.Disable(Atlas.Light.FullScreen, true);
+                own.Press += which => { if (which == 0) Close(); };
+                WindowChrome.SetIsHitTestVisibleInChrome(own, true);
+                Canvas.SetLeft(own, 8); Canvas.SetTop(own, 8);
+                page.Children.Add(own);
+                return;
+            }
             var close = new Grid { Width = 12, Height = 12, Background = Brushes.Transparent, Cursor = Cursors.Hand };
             close.Children.Add(new Ellipse { Fill = new SolidColorBrush(Hx("#FF5F57")), Stroke = new SolidColorBrush(Hx("#E2463F")), StrokeThickness = 0.5 });
             var x = new TextBlock { Text = "×", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromArgb(160, 60, 0, 0)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 0, 0), Opacity = 0, IsHitTestVisible = false };

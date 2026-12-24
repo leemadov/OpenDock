@@ -77,7 +77,7 @@ namespace OpenDock
             Native.POINT p; Native.RECT f;
             if (!Native.GetCursorPos(out p) || Native.DwmGetWindowAttribute(h, 9, out f, 16) != 0) return;
             double d = App.Dpi;
-            bool nearButtons = p.Y >= f.Top - 4 && p.Y <= f.Top + 56 * d && p.X <= f.Right + 4 && p.X >= f.Right - 220 * d;
+            bool nearButtons = p.Y >= f.Top - 4 && p.Y <= f.Top + 56 * d && ((p.X <= f.Right + 4 && p.X >= f.Right - 220 * d) || (p.X >= f.Left - 4 && p.X <= f.Left + 120 * d));
             if (nearButtons) Capture(h, true);
         }
 
@@ -88,7 +88,8 @@ namespace OpenDock
             // (a full-window capture: while the pointer rests near the buttons, every 2 s is plenty)
             if (shots.TryGetValue(h, out old) && (DateTime.UtcNow - old.At).TotalMilliseconds < (hurry ? 2000 : 3000)) return;
             capturing = h;
-            Task.Run(() => Take(h)).ContinueWith(t =>
+            int topW, topH; var top = TrafficLights.TopPicture(h, out topW, out topH);   // (its title bar as it's seen, with the lights)
+            Task.Run(() => Take(h, top, topW, topH)).ContinueWith(t =>
             {
                 capturing = IntPtr.Zero;
                 if (t.Result == null) return;
@@ -106,7 +107,7 @@ namespace OpenDock
         }
 
         // The window's picture as DWM draws it (works for browsers and other GPU-drawn apps), cut to the visible frame.
-        static Shot Take(IntPtr h)
+        static Shot Take(IntPtr h, byte[] top, int topW, int topH)
         {
             try
             {
@@ -126,6 +127,12 @@ namespace OpenDock
                     if (crop.Y + crop.Height > ht) crop.Height = ht - crop.Y;
                     var src = Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, crop, BitmapSizeOptions.FromEmptyOptions());
                     BitmapSource img = new FormatConvertedBitmap(src, PixelFormats.Bgr32, null, 0);
+                    if (top != null && Math.Abs(topW - img.PixelWidth) <= 2 && topH < img.PixelHeight)
+                    {
+                        int iw = img.PixelWidth, ih = img.PixelHeight, tw = Math.Min(topW, iw); var all = new byte[iw * ih * 4]; img.CopyPixels(all, iw * 4, 0);
+                        for (int y = 0; y < topH; y++) for (int x = 0; x < tw; x++) { int a = (y * topW + x) * 4, b = (y * iw + x) * 4; if (top[a + 3] > 127) { all[b] = top[a]; all[b + 1] = top[a + 1]; all[b + 2] = top[a + 2]; } }
+                        img = BitmapSource.Create(iw, ih, 96, 96, PixelFormats.Bgr32, null, all, iw * 4);
+                    }
                     // Big windows are kept at most 1400 px wide: plenty for half a second of motion, ~4x less memory.
                     if (img.PixelWidth > 1400)
                     {
@@ -213,7 +220,7 @@ namespace OpenDock
         public static void Minimize(IntPtr h)
         {
             if (!Minimizing || !AppWindow(h) || WindowFx.Busy) { Native.ShowWindow(h, Native.SW_MINIMIZE); return; }
-            var s = Take(h);
+            int topW, topH; var top = TrafficLights.TopPicture(h, out topW, out topH); var s = Take(h, top, topW, topH);
             ours.Add(h);
             Later(1500, () => ours.Remove(h));
             if (s == null) { Native.ShowWindow(h, Native.SW_MINIMIZE); return; }

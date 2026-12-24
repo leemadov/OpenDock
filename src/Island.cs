@@ -394,6 +394,7 @@ namespace OpenDock
                 shape.Fill = GlassPanel.TileGlass(px, pw, ph, new Rect(margin, topPad, size.Width, size.Height), radius, d, Theme.Tint("#59000000"));
                 shape.Stroke = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(0x10, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0x70, 255, 255, 255), 1) }, new Point(0.5, 0), new Point(0.5, 1));
                 shape.StrokeThickness = 1;
+                if (Liquid.Own) shape.Stroke = null;   // (the glass has its own edge)
                 shade.Fill = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0), new GradientStop(Color.FromArgb(0xF2, 0, 0, 0), 0.26), new GradientStop(Color.FromArgb(0x59, 0, 0, 0), 1) }, new Point(0.5, 0), new Point(0.5, 1));
                 shade.Visibility = Visibility.Visible;
             }

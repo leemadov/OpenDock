@@ -70,7 +70,7 @@ namespace OpenDock
         }
 
         // Every window that isn't maximized gets the chosen corner. The window is clipped to a rounded region of the chosen radius (Settings > Desktop & Dock).
-        string roundKey = "";
+        string roundKey = ""; int roundTries;
 
         static void DwmOutline(IntPtr h, bool custom)
         {
@@ -94,11 +94,17 @@ namespace OpenDock
                 int d = (int)Math.Round(2 * radius * k);
                 // only when something changed: setting a region sends the window a resize message of its own
                 string key = (wr.Right - wr.Left) + "x" + (wr.Bottom - wr.Top) + "/" + (fr.Left - wr.Left) + "," + (fr.Top - wr.Top) + "/" + d;
-                if (key == roundKey) return;
+                if (key == roundKey)
+                {
+                    // WPF can drop the shape without the size changing (a theme change): then it's put back, unless it keeps happening
+                    if (WindowCorners.HasOurShape(h, fr.Right - fr.Left, fr.Bottom - fr.Top)) { roundTries = 0; return; }
+                    if (++roundTries > 5) return;
+                }
+                else roundTries = 0;
                 roundKey = key;
                 DwmOutline(h, true);   // Windows' own 8 px rounding and outline would show as a fringe outside the new curve
-                var rgn = Native.CreateRoundRectRgn(fr.Left - wr.Left, fr.Top - wr.Top, fr.Right - wr.Left + 1, fr.Bottom - wr.Top + 1, d, d);
-                if (Native.SetWindowRgn(h, rgn, true) == 0) { }
+                var rgn = CornerShape.Region(fr.Left - wr.Left, fr.Top - wr.Top, fr.Right - wr.Left, fr.Bottom - wr.Top, d / 2.0, 0.5);
+                if (rgn != IntPtr.Zero && Native.SetWindowRgn(h, rgn, true) == 0) Native.DeleteObject(rgn);
             }
             catch (Exception ex) { App.Log(ex); }
         }
@@ -198,8 +204,29 @@ namespace OpenDock
         // macOS 27's window buttons are drops of Liquid Glass: a glossy bead with a highlight on top. Pressed, a
         // bead squishes; dragged, it stretches after the pointer like a drop on a rubber band; let go, it springs
         // back with a wobble. Releasing over it still clicks it.
+        WindowLights ownLights;   // the macOS 27 buttons (null: the beads below)
         protected FrameworkElement TrafficLights()
         {
+            if (WindowLights.On)
+            {
+                var own = ownLights = new WindowLights(WindowLights.Diameter, new[] { 0, 1, 2 }) { Margin = new Thickness(19, 19, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+                WindowChrome.SetIsHitTestVisibleInChrome(own, true);
+                own.Press += which => { if (which == 0) CloseFromChrome(); else if (which == 1) MinimizeFromChrome(); else ZoomFromChrome(); };
+                own.Tiles += () => TileMenu(own);
+                own.Finger += () => GrowLights(own, true);
+                own.RenderTransform = lightsScale; own.RenderTransformOrigin = new Point(0, 0);
+                own.PreviewTouchDown += delegate { GrowLights(own, true); };
+                own.TouchUp += delegate { lightsShrink.Stop(); lightsShrink.Start(); };
+                own.TouchLeave += delegate { lightsShrink.Stop(); lightsShrink.Start(); };
+                lightsShrink.Tick += delegate { lightsShrink.Stop(); GrowLights(own, false); };
+                Action again = () => Paint(lightsActive);
+                StateChanged += delegate { again(); };
+                Theme.Changed += again;
+                Closed += delegate { Theme.Changed -= again; };
+                Paint(true);
+                lightsRow = own; StartLightsProximity();
+                return own;
+            }
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(19, 19, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Background = Brushes.Transparent };
             WindowChrome.SetIsHitTestVisibleInChrome(row, true);
             string[] glyphs = { "×", "−", "+" };
@@ -289,6 +316,7 @@ namespace OpenDock
             if (on) lightsShrink.Stop();
             if (lightsGrown == on) return;
             lightsGrown = on;
+            if (ownLights != null) Paint(lightsActive);
             foreach (var m in marks) m.Opacity = on || row.IsMouseOver ? 1 : 0;
             var a = new System.Windows.Media.Animation.DoubleAnimation(on ? 1.75 : 1, TimeSpan.FromMilliseconds(600)) { EasingFunction = new Spring() };
             lightsScale.BeginAnimation(ScaleTransform.ScaleXProperty, a);
@@ -300,7 +328,7 @@ namespace OpenDock
         {
             var owner = Window.GetWindow(green) ?? this;
             var h = new WindowInteropHelper(owner).Handle;
-            var p = green.PointToScreen(new Point(0, green.ActualHeight));
+            var p = ownLights != null ? ownLights.UnderGreen() : green.PointToScreen(new Point(0, green.ActualHeight));
             double k = VisualTreeHelper.GetDpi(green).DpiScaleX;
             TileChooser.Show(h, new Point(p.X / k, p.Y / k));
             if (lightsGrown) lightsShrink.Start();
@@ -355,9 +383,9 @@ namespace OpenDock
             lightsStep = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
             lightsStep.Tick += delegate
             {
-                if (lightsLit >= lights.Count || !lightsNear) { lightsStep.Stop(); return; }
+                if (lightsLit >= 3 || !lightsNear) { lightsStep.Stop(); return; }
                 lightsLit++; Paint(lightsActive);
-                if (lightsLit >= lights.Count) lightsStep.Stop();
+                if (lightsLit >= 3) lightsStep.Stop();
             };
             lightsProx.Start();
             Closed += delegate { lightsProx.Stop(); lightsStep.Stop(); };
@@ -399,6 +427,7 @@ namespace OpenDock
         void Paint(bool active)
         {
             lightsActive = active;
+            if (ownLights != null) ownLights.Show(active, Theme.Dark, lightsGrown, WindowState == WindowState.Maximized, lightsLit);
             for (int i = 0; i < lights.Count; i++)
             {
                 // Glass bead: brighter at the top where the light comes through, deeper at the bottom.
@@ -1736,6 +1765,13 @@ namespace OpenDock
                     var rtb = new RenderTargetBitmap(w, h, 96 * k, 96 * k, PixelFormats.Pbgra32);
                     rtb.Render(dv);
                     var px = new byte[w * h * 4]; rtb.CopyPixels(px, w * 4, 0);
+                    if (Liquid.Own)
+                    {
+                        var own = Liquid.Pane(px, w, h, new Rect(m * k, m * k, box.ActualWidth * k, box.ActualHeight * k), box.ActualHeight / 2 * k, k, global::Atlas.GlassLook.Regular, Theme.Dark);
+                        Liquid.Bare(box);
+                        box.Background = Liquid.Tinted(own, !Theme.Dark, Theme.B(Theme.Dark ? "#24FFFFFF" : "#73FFFFFF"));
+                        return;
+                    }
                     Icons.BoxBlur(px, w, h, Math.Max(1, (int)Math.Round(3 * k)), 3);   // frosted enough to read "Search" over the rows passing under it
                     double lh, la;
                     Liquid.Strength(box.ActualHeight, out lh, out la);
@@ -1996,7 +2032,8 @@ namespace OpenDock
             // small GlassDock windows (Finder, Settings...) get a macOS-sized corner; 8 is Windows 11's own
             AddSlider(corners, "Window corner radius (small windows)", 8, 36, Settings.WindowCorner, v => Settings.WindowCorner = (int)Math.Round(v));
             AddSwitch(corners, "Round other apps' windows too", Settings.RoundOtherWindows, v => Settings.RoundOtherWindows = v);
-            Note(body, "Windows get this corner radius, like macOS. 8 is Windows 11's own, with its shadow. Rounded windows lose their drop shadow and their edge is not smoothed. Maximized and full-screen windows, and apps running as administrator, are left alone. Turn it off and every window goes back exactly as it was.");
+            AddSwitch(corners, "Smooth edges and shadow (new)", Settings.SmoothCorners, v => Settings.SmoothCorners = v);
+            Note(body, "Windows get this corner radius, like macOS. 8 is Windows 11's own, with its shadow. Rounded windows lose their drop shadow and their edge is stepped, unless smooth edges and shadow are on: then GlassDock draws both behind other apps' windows. A window has Windows' own corners while you resize it. Maximized and full-screen windows, and apps running as administrator, are left alone. Turn it off and every window goes back exactly as it was.");
 
             body.Children.Add(Heading("Icons"));
             var icons = Group(body);
@@ -2139,6 +2176,7 @@ namespace OpenDock
             body.Children.Add(Heading("Windows"));
             var wins = Group(body);
             AddSwitch(wins, "Traffic lights on every app window", Settings.TrafficLights, v => Settings.TrafficLights = v);
+            AddSwitch(wins, "Lights on the left, no separate title bar", Settings.MacTop, v => Settings.MacTop = v);
             AddSwitch(wins, "Drag windows to screen edges to tile", Settings.DragTile, v => Settings.DragTile = v);
             AddSwitch(wins, "Hold Alt while dragging windows to tile", Settings.DragTileAlt, v => Settings.DragTileAlt = v);
             AddSwitch(wins, "Tiled windows have margins", Settings.TileMargins, v => Settings.TileMargins = v);

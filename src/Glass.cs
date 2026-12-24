@@ -38,7 +38,7 @@ namespace OpenDock
             for (int i = 0; i < px.Length; i += 4) s = s * 31 + BitConverter.ToInt32(px, i);
             if (s == sum) return null;
             sum = s;
-            Icons.BoxBlur(px, sw, sh, blur, 3);   // three box passes ~ a gaussian
+            if (blur > 0) Icons.BoxBlur(px, sw, sh, blur, 3);   // three box passes ~ a gaussian
             var b = BitmapSource.Create(sw, sh, 96, 96, PixelFormats.Bgr32, null, px, sw * 4);
             b.Freeze();
             return b;
@@ -232,7 +232,8 @@ namespace OpenDock
 
         // The same Liquid Glass as everywhere else, on a window's or menu's frosted backdrop (the picture is the pane: its
         // edge bends). Very big panes are left flat: the bend is redone on every move and would cost too much there.
-        static BitmapSource Bend(BitmapSource img, double radiusPx)
+        // `k`: the picture's pixels to a DIP. `sharp`: a menu, drawn at the screen's own pixels with its edge light; a window keeps the small picture's.
+        static BitmapSource Bend(BitmapSource img, double radiusPx, double k = 0, bool sharp = false)
         {
             if (!Liquid.Luma || img == null) return img;
             int w = img.PixelWidth, h = img.PixelHeight;
@@ -241,6 +242,7 @@ namespace OpenDock
             {
                 var conv = new FormatConvertedBitmap(img, PixelFormats.Bgr32, null, 0);
                 var px = new byte[w * h * 4]; conv.CopyPixels(px, w * 4, 0);
+                if (Liquid.Own && k > 0) return Liquid.Pane(px, w, h, new Rect(0, 0, w, h), radiusPx, k, global::Atlas.GlassLook.Regular, Theme.Dark, sharp ? (int)Math.Round(w * App.Dpi / k) : 0, sharp ? (int)Math.Round(h * App.Dpi / k) : 0, sharp ? 1.4 : 2.4, sharp);
                 return Liquid.Lens(px, w, h, new Rect(0, 0, w, h), radiusPx, 0, 0, false, 0, 1.5, 0.5, 1, 0);
             }
             catch { return img; }
@@ -276,7 +278,7 @@ namespace OpenDock
                 Native.GetWindowRect(new WindowInteropHelper(w).Handle, out rc);
                 capturing = true;
                 long seen = sum;
-                System.Threading.Tasks.Task.Run(() => { long s = seen; var img = Bend(Behind(rc.Left, rc.Top, rc.Right - rc.Left, rc.Bottom - rc.Top, 2, ref s), 12 * App.Dpi / 2); return Tuple.Create(img, s); })
+                System.Threading.Tasks.Task.Run(() => { long s = seen; var img = Bend(Behind(rc.Left, rc.Top, rc.Right - rc.Left, rc.Bottom - rc.Top, 2, ref s), Liquid.Own ? 12 * App.Dpi / 4 : 12 * App.Dpi / 2, App.Dpi / 4); return Tuple.Create(img, s); })
                     .ContinueWith(task =>
                     {
                         capturing = false;
@@ -342,6 +344,14 @@ namespace OpenDock
             var p = panel.PointToScreen(new Point(0, 0));
             if (!Exclude(src.Handle)) { panel.Background = WallpaperPane((Brush)panel.FindResource("MenuGlass"), new Rect(p.X / App.Dpi, p.Y / App.Dpi, panel.ActualWidth, panel.ActualHeight)); return; }
             long sum = 0;
+            if (Liquid.Own)
+            {
+                var half = Bend(Behind((int)p.X, (int)p.Y, (int)(panel.ActualWidth * App.Dpi), (int)(panel.ActualHeight * App.Dpi), 1, ref sum, 2), 10 * App.Dpi / 2, App.Dpi / 2, true);
+                if (half == null) return;
+                Liquid.Bare(panel);
+                panel.Background = Liquid.Tinted(half, !Theme.Dark, (Brush)panel.FindResource("MenuGlass"));
+                return;
+            }
             var img = Behind((int)p.X, (int)p.Y, (int)(panel.ActualWidth * App.Dpi), (int)(panel.ActualHeight * App.Dpi), 2, ref sum);
             if (img != null) panel.Background = Pane(Bend(img, 10 * App.Dpi / 2), (Brush)panel.FindResource("MenuGlass"));
         }

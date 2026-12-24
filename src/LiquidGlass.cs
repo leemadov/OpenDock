@@ -41,6 +41,7 @@ namespace OpenDock
 
         internal static BitmapSource RenderLens(byte[] src, int sw, int sh, Rect r, double radius, double height, double amount, bool dispersion, double depth, double saturation, double bevel, double glint, double falloff, bool useNative)
         {
+            if (Own) return Pane(src, sw, sh, r, radius, App.Dpi, global::Atlas.GlassLook.ControlCenter, false);
             int w = Math.Max(1, (int)Math.Round(r.Width)), h = Math.Max(1, (int)Math.Round(r.Height));
             var dst = new byte[checked(w * h * 4)];
             if (Media || MediaAll) return RenderLuma(src, sw, sh, r, radius, bevel, glint);   // the media tile
@@ -129,6 +130,154 @@ namespace OpenDock
                 }
             });
             return GlassBitmap(dst, w, h);
+        }
+
+        // ---------- Lee's own glass ----------
+
+        // Atlas Glass (AtlasGlass.cs), the look Lee settled on: a wide, rounded bend with no corner in it, a fine line of light along the
+        // edge, and its own color. The scene behind stays clear and vivid, so nothing gray goes on top of it: only as much
+        // tint as the text needs to be read (Veil). False brings back the glass before it, with its tints and rims.
+        public static bool Own = true;
+
+        // `r` and `radius` are in the picture's pixels, `k` of them to a DIP. ControlCenter is the look for glass over a picture or
+        // the desktop, Regular (light or dark) the one for cards and menus full of text. `outW` x `outH`: a larger result than the
+        // picture's own pixels, so the edge stays sharp over a small capture. `sigma`: how much the picture is blurred already, in its
+        // pixels. The corners are left whole: whatever shows the glass cuts them itself.
+        internal static BitmapSource Pane(byte[] src, int sw, int sh, Rect r, double radius, double k, global::Atlas.GlassLook look, bool dark, int outW = 0, int outH = 0, double sigma = 0, bool rim = true, double magnify = 0, double saturation = 0)
+        {
+            if (outW < 1) outW = Math.Max(1, (int)Math.Round(r.Width));
+            if (outH < 1) outH = Math.Max(1, (int)Math.Round(r.Height));
+            double scale = Math.Max(0.1, k) * outW / Math.Max(1, r.Width), points = Math.Max(0, radius) / Math.Max(0.1, k);
+            var pane = new global::Atlas.GlassPane { Look = look, Dark = dark, Scale = scale, Radius = points, Blurred = sigma / Math.Max(0.1, k) };
+            bool overScene = look == global::Atlas.GlassLook.ControlCenter, card = look == global::Atlas.GlassLook.Regular;
+            if (!rim || magnify > 0 || saturation > 0 || overScene || card)
+            {
+                var style = global::Atlas.GlassStyle.Of(look);
+                if (overScene)
+                {
+                    // Its color lifts the scene a little, which is right over a picture. Over a dark window there is no color to lift and it
+                    // would only turn gray, like plastic: there it stays dark and clear, and the light along the edge shows it's glass.
+                    double bright = Smooth(0.10, 0.40, MeanOf(src, sw, sh, r));
+                    style.Lift = style.DarkLift = (float)(0.05 + (style.Lift - 0.05) * bright);
+                    style.Rim = style.DarkRim = (float)(0.66 + (style.Rim - 0.66) * bright);
+                }
+                if (card)
+                {
+                    // Cards and menus have the theme's text on them. Dark glass over a white window, and light glass over a black one, would come
+                    // out a flat middle gray: they stay clearly dark, or clearly light.
+                    double mean = MeanOf(src, sw, sh, r);
+                    style.DarkGain = (float)Math.Min(style.DarkGain, 0.225 / Math.Max(0.05, mean));
+                    style.Lift = (float)Math.Max(style.Lift, 0.68 - style.Gain * mean);
+                }
+                if (!rim) style.Rim = style.DarkRim = 0;
+                if (magnify > 0) style.Magnify = (float)magnify;
+                if (saturation > 0) style.Saturation = style.DarkSaturation = (float)saturation;
+                pane.Style = style;
+            }
+            var px = global::Atlas.LiquidGlass.Render(src, sw, sh, r.X, r.Y, r.Width, r.Height, outW, outH, pane);
+            if (px == null) return null;
+            WholeCorners(px, outW, outH, (int)Math.Ceiling(Math.Min(points * scale, Math.Min(outW, outH) / 2.0)) + 1);
+            return GlassBitmap(px, outW, outH);
+        }
+
+        // How bright the part of a picture behind a piece of glass is, 0..1 (a sparse look).
+        static double MeanOf(byte[] px, int w, int h, Rect r)
+        {
+            int x0 = Math.Max(0, (int)r.X), y0 = Math.Max(0, (int)r.Y), x1 = Math.Min(w, (int)r.Right), y1 = Math.Min(h, (int)r.Bottom), n = 0; double sum = 0;
+            int sx = Math.Max(1, (x1 - x0) / 24), sy = Math.Max(1, (y1 - y0) / 12);
+            for (int y = y0 + sy / 2; y < y1; y += sy) for (int x = x0 + sx / 2; x < x1; x += sx) { int o = (y * w + x) * 4; sum += 0.0722 * px[o] + 0.7152 * px[o + 1] + 0.2126 * px[o + 2]; n++; }
+            return n == 0 ? 0.5 : sum / n / 255;
+        }
+
+        // The hairline of shade just outside the glass, at its sides and round its corners, none along the top and bottom where the light is.
+        public static Border Outline(double radius, double height)
+        {
+            return new Border { Margin = new Thickness(-1), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(radius + 1), IsHitTestVisible = false, BorderBrush = OutlineBrush(radius, height) };
+        }
+        public static Brush OutlineBrush(double radius, double height)
+        {
+            double at = Math.Min(0.5, radius / Math.Max(1, height));
+            var b = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(0, 0, 0, 0), 0), new GradientStop(Color.FromArgb(0x4A, 0, 0, 0), at), new GradientStop(Color.FromArgb(0x4A, 0, 0, 0), 1 - at), new GradientStop(Color.FromArgb(0, 0, 0, 0), 1) }, new Point(0, 0), new Point(0, 1));
+            b.Freeze(); return b;
+        }
+
+        // The glass comes with soft, see-through corners. WPF cuts the same corners again, which would leave them too light, so they
+        // are filled in with the color beside them.
+        static void WholeCorners(byte[] px, int w, int h, int c)
+        {
+            c = Math.Min(c, Math.Min((w + 1) / 2, (h + 1) / 2));
+            for (int j = 0; j < h; j++)
+            {
+                if (j >= c && j < h - c) { j = h - c - 1; continue; }
+                for (int side = 0; side < 2; side++)
+                {
+                    int last = -1;
+                    for (int n = c - 1; n >= 0; n--)   // from the inside out
+                    {
+                        int o = (j * w + (side == 0 ? n : w - 1 - n)) * 4, a = px[o + 3];
+                        if (a == 255) { last = o; continue; }
+                        if (a > 40) { for (int q = 0; q < 3; q++) px[o + q] = (byte)Math.Min(255, px[o + q] * 255 / a); last = o; }
+                        else if (last >= 0) { px[o] = px[last]; px[o + 1] = px[last + 1]; px[o + 2] = px[last + 2]; }
+                        else { px[o] = px[o + 1] = px[o + 2] = 0; if (n == c - 1 && j != h / 2) Beside(px, w, h, j, o); }
+                        px[o + 3] = 255;
+                    }
+                }
+            }
+        }
+        static void Beside(byte[] px, int w, int h, int j, int o)
+        {
+            int step = j < h / 2 ? w * 4 : -w * 4;
+            for (int p = o + step, n = 0; p >= 0 && p + 3 < px.Length && n < h; p += step, n++) if (px[p + 3] > 40) { for (int q = 0; q < 3; q++) px[o + q] = (byte)Math.Min(255, px[p + q] * 255 / px[p + 3]); return; }
+        }
+
+        // The tint over a piece of glass. The old glass always had `old`. Over Lee's glass it is only what the text needs: nothing
+        // when it reads already, never more than `old`. The Liquid Glass slider still works: left of the middle takes even that
+        // away, right of it goes on to nearly solid, as before.
+        public static Brush Veil(BitmapSource glass, bool darkText, Brush old)
+        {
+            var o = old as SolidColorBrush;
+            if (!Own || glass == null || o == null) return old;
+            double top = o.Color.A / 255.0, t = Math.Max(0, Math.Min(100, Settings.GlassTint)) / 100.0, need = Need(glass, darkText);
+            double a = t <= 0.5 ? Math.Min(top, need * t / 0.5) : Math.Min(need, 0.25) + (top - Math.Min(need, 0.25)) * (t - 0.5) / 0.5;
+            byte g = darkText ? (byte)250 : (byte)14;
+            var b = new SolidColorBrush(Color.FromArgb((byte)Math.Round(Math.Max(0, Math.Min(1, a)) * 255), g, g, g)); b.Freeze();
+            return b;
+        }
+
+        // How opaque a white (under dark text) or black (under white text) layer has to be for a contrast of 4.5 to 1 over three
+        // quarters of the glass.
+        internal static double Need(BitmapSource glass, bool darkText)
+        {
+            int w = glass.PixelWidth, h = glass.PixelHeight, edge = Math.Min(6, Math.Min(w, h) / 4), n = 0;
+            var px = new byte[w * h * 4]; glass.CopyPixels(px, w * 4, 0);
+            var bins = new int[256];
+            int step = Math.Max(1, (int)Math.Sqrt(w * (double)h / 4000));
+            for (int y = edge; y < h - edge; y += step) for (int x = edge; x < w - edge; x += step)
+            {
+                int o = (y * w + x) * 4;
+                bins[(int)(0.0722 * px[o] + 0.7152 * px[o + 1] + 0.2126 * px[o + 2])]++; n++;
+            }
+            if (n == 0) return 0;
+            int at = 0, seen = 0;
+            for (; at < 255; at++) { seen += bins[at]; if (seen >= n * (darkText ? 0.25 : 0.75)) break; }
+            double v = at / 255.0;
+            const double light = 0.51, dark = 0.445;   // the darkest gray black text reads on, the lightest one white text does
+            return darkText ? (v >= light ? 0 : (light - v) / (1 - v)) : (v <= dark ? 0 : 1 - dark / v);
+        }
+
+        // Text on a card in the theme's own color, whatever the glass (Ink's 0 is white, 1 is black).
+        public static double CardInk(BitmapSource glass) { return Own ? (Theme.Dark ? 0 : 1) : Brightness(glass); }
+
+        // Glass with its tint, as a brush for the panel. `darkText`: what's written on it.
+        public static Brush Tinted(BitmapSource glass, bool darkText, Brush old) { return Glass.Slice(glass, new Rect(0, 0, 1, 1), Veil(glass, darkText, old)); }
+
+        // Lee's glass has its own edge, so a panel's drawn outline goes (its room stays).
+        public static void Bare(Border b)
+        {
+            if (!Own) return;
+            var t = b.BorderThickness; if (t.Left + t.Top + t.Right + t.Bottom <= 0) return;
+            b.Padding = new Thickness(b.Padding.Left + t.Left, b.Padding.Top + t.Top, b.Padding.Right + t.Right, b.Padding.Bottom + t.Bottom);
+            b.BorderThickness = new Thickness(0);
         }
 
         // Luma 7's glass (the Luma7-Glass study's film.glsl, GLASS pass), on the CPU. Its lens is a steep rolled lip and a shallow
@@ -627,7 +776,7 @@ namespace OpenDock
         // pixels (half the height for a capsule or a circle); `blur` is in pixels.
         public static BitmapSource Smear(BitmapSource lens, double radius, double band, double blur)
         {
-            if (MediaAll) return lens;   // the updated glass has its own soft rim
+            if (Own || MediaAll) return lens;   // these have their own soft rim
             return RenderSmear(lens, radius, band, blur, true);
         }
 
@@ -685,6 +834,7 @@ namespace OpenDock
             int m = (int)Math.Ceiling(la) + 2;   // the rim pulls the scene from just outside the card into view
             byte[] px; int pw, ph;
             if (!Grab(x - m, y - m, w + 2 * m, h + 2 * m, out px, out pw, out ph)) return null;
+            if (Own) return Pane(px, pw, ph, new Rect(m, m, w, h), radiusPx, dpi, global::Atlas.GlassLook.Regular, Theme.Dark);
             Icons.BoxBlur(px, pw, ph, (int)Math.Round(6 * dpi), 3);   // cards carry text: a soft backdrop, so it reads
             return Lensed(px, pw, ph, new Rect(m, m, w, h), radiusPx, lh, la, dpi);
         }
@@ -705,8 +855,9 @@ namespace OpenDock
         }
 
         // The shared recipe on a picture already taken: `r` the card within it, `lh` / `la` the bend's band and pull.
-        public static BitmapSource Lensed(byte[] px, int pw, int ph, Rect r, double radiusPx, double lh, double la, double dpi)
+        public static BitmapSource Lensed(byte[] px, int pw, int ph, Rect r, double radiusPx, double lh, double la, double dpi, bool card = false)
         {
+            if (Own) return Pane(px, pw, ph, r, radiusPx, dpi, card ? global::Atlas.GlassLook.Regular : global::Atlas.GlassLook.ControlCenter, card && Theme.Dark);
             return Smear(Lens(px, pw, ph, r, radiusPx, lh, la, false, 0, 1.5, 0, 1, Falloff), radiusPx, lh, RimSmear * dpi);
         }
 
@@ -794,7 +945,7 @@ namespace OpenDock
         public bool Active, Quiet, Interactive, Media;
         public Color Accent = Color.FromRgb(0x0A, 0x84, 0xFF);
         public TextBlock Icon;
-        readonly Border hover, glow;
+        readonly Border hover, glow, outline;
         readonly RadialGradientBrush light = new RadialGradientBrush { MappingMode = BrushMappingMode.Absolute };
         bool painted, shownActive, pressed;
         Point start;
@@ -842,7 +993,8 @@ namespace OpenDock
             glow = new Border { CornerRadius = inner, Opacity = 0, IsHitTestVisible = false, Child = glowLayers, ClipToBounds = true };
             var g = new Grid();
             // (no glint: the radial white glow near the top-left corner looked like a smudge; the rim light stays)
-            if (Liquid.Reflections) { g.Children.Add(sheen); } g.Children.Add(shade); if (Liquid.Reflections) g.Children.Add(streak); g.Children.Add(hover); g.Children.Add(glow); g.Children.Add(Body);
+            if (Liquid.Reflections) { g.Children.Add(sheen); } if (!Liquid.Own) g.Children.Add(shade); if (Liquid.Reflections) g.Children.Add(streak); g.Children.Add(hover); g.Children.Add(glow); g.Children.Add(Body);
+            if (Liquid.Own) { outline = Liquid.Outline(radius, at.Height); g.Children.Add(outline); }
             Child = g;
             MouseEnter += delegate { hover.Opacity = 1; };
             MouseLeave += delegate { hover.Opacity = 0; Release(); };
@@ -885,6 +1037,9 @@ namespace OpenDock
         {
             target.BeginAnimation(p, new DoubleAnimation(to, TimeSpan.FromMilliseconds(600)) { EasingFunction = new Spring() });
         }
+
+        // Glass with an edge of its own needs no drawn one (the contents stay where they are).
+        public void Rim(bool drawn) { BorderThickness = new Thickness(drawn ? 1 : 0); Body.Margin = new Thickness(drawn ? 0 : 1); if (outline != null) outline.Visibility = drawn ? Visibility.Collapsed : Visibility.Visible; }
 
         public void ScaleTo(double to, int ms, bool spring)
         {
@@ -1018,19 +1173,21 @@ namespace OpenDock
             var tint = (Brush)Resources["CcTint"];
             foreach (var t in tiles)
             {
-                t.Glass = px != null ? TileGlass(px, pw, ph, t.At, t.Radius, k, tint, t.Media, true) : Glass.WallpaperPane(tint, new Rect(Left + t.At.X, Top + t.At.Y, t.At.Width, t.At.Height));
+                t.Rim(px == null || !Liquid.Own);
+                t.Glass = px != null ? TileGlass(px, pw, ph, t.At, t.Radius, k, tint, t.Media, true, light) : Glass.WallpaperPane(tint, new Rect(Left + t.At.X, Top + t.At.Y, t.At.Width, t.At.Height));
                 t.Paint(light);
             }
         }
 
         // macOS 26's Control Center glass is clear and thick: barely frosted, a deep bend at the rim that magnifies
         // what's behind it, vivid colour, no rainbow fringe to speak of.
-        public const int FrostBlur = 6;                                   // box-blur radius (3 passes) of the capture: enough that text on top stays easy to read
+        public static int FrostBlur { get { return Liquid.Own ? 0 : 6; } }   // (Lee's glass frosts by itself)                                   // box-blur radius (3 passes) of the capture: enough that text on top stays easy to read
         const double LensDepth = 1, LensPull = 1, Vibrancy = 1.5;    // on top of Liquid.Strength's rule
 
         // One tile's glass from the panel's capture (`px`, `k` capture px per DIP): its slice of the backdrop, bent, under the tint.
-        public static Brush TileGlass(byte[] px, int pw, int ph, Rect r, double radius, double k, Brush tint, bool media = false, bool look = false)
+        public static Brush TileGlass(byte[] px, int pw, int ph, Rect r, double radius, double k, Brush tint, bool media = false, bool look = false, bool darkText = false)
         {
+            if (Liquid.Own) return Liquid.Tinted(Liquid.Pane(px, pw, ph, new Rect(r.X * k, r.Y * k, r.Width * k, r.Height * k), radius * k, k, global::Atlas.GlassLook.ControlCenter, false), darkText, tint);
             double lh, la;
             Liquid.Strength(Math.Min(r.Width, r.Height), out lh, out la);
             BitmapSource lens;

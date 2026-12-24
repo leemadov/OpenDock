@@ -75,6 +75,7 @@ namespace OpenDock
         [STAThread]
         static int Main(string[] args)
         {
+            if (args.Contains("--glass-speed")) return AtlasChecks.Speed();
             if (args.Contains("--glass-native")) return NativeGlassChecks.Run();
             if(args.Contains("--hang-fixture")) { System.Threading.Thread.Sleep(30000); return 0; }
             if(args.Contains("--output-fixture")) { Console.Write(new string('x',65536)); return 0; }
@@ -118,8 +119,12 @@ namespace OpenDock
             AuditChecks.Run();
             FollowupChecks.Run();
             MacOS27Checks.Run();
+            RecoveryChecks.Run();
             LayoutChecks();
             RenameChecks();
+            CornerAndLightChecks.Run();
+            AtlasChecks.Run();
+            WindowTopChecks.Run();
             if(args.Contains("--updater")) FeatureChecks.Handoff();
             if(args.Contains("--audit-ui")) AuditChecks.DesktopOnly();
             if (args.Contains("--ui") || args.Contains("--preview")) DesktopChecks.Run(args.Contains("--preview"));

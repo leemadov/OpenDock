@@ -37,6 +37,7 @@ namespace OpenDock
                 || !NativeLiquid.Smear(one, (byte[])one.Clone(), 1, 1, 0, 1, 1))
                 throw new Exception("C++ Liquid Glass DLL is missing or incompatible");
 
+            Liquid.Own = false;   // (this is about the C++ copy of the glass before Lee's)
             var random = new Random(2701);
             var backdrop = new byte[1440 * 180 * 4];
             random.NextBytes(backdrop);
