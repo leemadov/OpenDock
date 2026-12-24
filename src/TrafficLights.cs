@@ -594,7 +594,7 @@ namespace OpenDock
         readonly Border patch = new Border();
         readonly Border catcher = new Border();   // the patch's full spot, under it: holds the pointer where the patch leaves the window's edge showing
         // The Mac way: the lights in the window's left corner, and if Windows draws the title bar, a cover over all of it.
-        TopRules.Look top;
+        TopRules.Look head;
         readonly TopBar bar = new TopBar();
         readonly Border leftPatch = new Border { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }, leftCatcher = new Border { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         readonly StackPanel row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -616,7 +616,7 @@ namespace OpenDock
         static readonly List<LightsWindow> Live = new List<LightsWindow>();
         static DispatcherTimer prox; static Native.POINT lastCursor;
         static readonly int[] OnTheRight = { 1, 2, 0 }, OnTheLeft = { 0, 1, 2 };   // yellow, green, red as Windows has them; a Mac's red, yellow, green
-        int[] Order { get { return top.Left ? OnTheLeft : OnTheRight; } }
+        int[] Order { get { return head.Left ? OnTheLeft : OnTheRight; } }
         int Rank(int bead) { return Array.IndexOf(Order, bead); }
 
         static void StartProximity()
@@ -642,7 +642,7 @@ namespace OpenDock
                 if (Native.GetWindowRect(hwnd, out r))
                 {
                     double pad = 36 * k0();
-                    if (top.Left) r.Right = r.Left + leftNeed;   // (the window reaches all the way across the title bar)
+                    if (head.Left) r.Right = r.Left + leftNeed;   // (the window reaches all the way across the title bar)
                     n = p.X >= r.Left - pad && p.X <= r.Right + pad && p.Y >= r.Top - pad && p.Y <= r.Bottom + pad;
                     if (n)   // the pointer is over the window these lights belong to (or the lights), not another one on top
                     {
@@ -774,7 +774,7 @@ namespace OpenDock
 
         public LightsWindow(IntPtr target, Rect area, Rect? hits, TopRules.Look top, bool zoomed, uint dpi)
         {
-            this.target = target; this.area = area; this.zoomed = zoomed; this.dpi = dpi; this.top = top;
+            this.target = target; this.area = area; this.zoomed = zoomed; this.dpi = dpi; head = top;
             places[State] = new Place { Found = area, Covered = area, Hits = hits, Top = top };
             nextLook = DateTime.UtcNow.AddMilliseconds(900);
             moved = DateTime.UtcNow.AddMilliseconds(-200);   // it may still be opening: no picture just yet
@@ -850,7 +850,7 @@ namespace OpenDock
             holder.Children.Add(catcher); holder.Children.Add(leftCatcher);
             holder.Children.Add(patch); holder.Children.Add(leftPatch);
             holder.MouseLeftButtonDown += (s, e) => Grab(e);
-            holder.MouseRightButtonUp += (s, e) => { if (top.Left) { e.Handled = true; Native.PostMessage(target, 0x0313 /* the menu a right-click on a title bar opens */, IntPtr.Zero, Pointer()); } };
+            holder.MouseRightButtonUp += (s, e) => { if (head.Left) { e.Handled = true; Native.PostMessage(target, 0x0313 /* the menu a right-click on a title bar opens */, IntPtr.Zero, Pointer()); } };
             Content = holder;
             SourceInitialized += delegate
             {
@@ -864,13 +864,13 @@ namespace OpenDock
         // The lights where they belong: a Mac's order and size on the left, or where Windows' buttons were on the right.
         // (Only their place, order and size: how they look is up to the constructor and Paint.)
         const double LeftSize = 14, LeftMargin = 12;
-        bool Hidden { get { return top.Left && top.Bar > 0; } }   // Windows' title bar is under a cover
+        bool Hidden { get { return head.Left && head.Bar > 0; } }   // Windows' title bar is under a cover
         void Use(Place p)
         {
-            int before = !top.Left ? 0 : top.Bar > 0 ? 2 : 1;
-            top = p.Top; if (p.Crowded) top.Left = false;
+            int before = !head.Left ? 0 : head.Bar > 0 ? 2 : 1;
+            head = p.Top; if (p.Crowded) head.Left = false;
             Dress();
-            if (before == (!top.Left ? 0 : top.Bar > 0 ? 2 : 1)) return;
+            if (before == (!head.Left ? 0 : head.Bar > 0 ? 2 : 1)) return;
             // another kind of top than it had: nothing from the old one is of use
             patch.Background = leftPatch.Background = null; lastBar = flat = null; judge.Forget(); leftJudge.Forget();
             spans = waitingSpans = null; plainMisses = 0; named = false; name.Text = ""; bar.Hide();
@@ -878,15 +878,15 @@ namespace OpenDock
 
         void Dress()
         {
-            int now = top.Left ? 1 : 0; if (now == dressed) return;
+            int now = head.Left ? 1 : 0; if (now == dressed) return;
             dressed = now;
             row.Children.Clear(); patch.Child = null; leftPatch.Child = null;
             for (int n = 0; n < 3; n++) { var b = beads[Order[n]]; b.Margin = new Thickness(0, 0, n < 2 ? Gap : 0, 0); row.Children.Add(b); }
-            row.HorizontalAlignment = top.Left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-            row.Margin = top.Left ? new Thickness(LeftMargin, 0, 0, 0) : new Thickness(0, 0, 14, 0);
-            row.LayoutTransform = top.Left ? new ScaleTransform(LeftSize / D, LeftSize / D) : null;
-            row.RenderTransformOrigin = new Point(top.Left ? 0 : 1, 0);
-            if (top.Left)
+            row.HorizontalAlignment = head.Left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            row.Margin = head.Left ? new Thickness(LeftMargin, 0, 0, 0) : new Thickness(0, 0, 14, 0);
+            row.LayoutTransform = head.Left ? new ScaleTransform(LeftSize / D, LeftSize / D) : null;
+            row.RenderTransformOrigin = new Point(head.Left ? 0 : 1, 0);
+            if (head.Left)
             {
                 name.Margin = new Thickness(TopRules.Room, 0, 0, 0);
                 var both = new Grid(); both.Children.Add(name); both.Children.Add(row);
@@ -900,7 +900,7 @@ namespace OpenDock
         // it: they drag the window, a double-click zooms it, a right-click opens its menu.
         void Grab(MouseButtonEventArgs e)
         {
-            if (!top.Left || row.IsMouseOver) return;
+            if (!head.Left || row.IsMouseOver) return;
             e.Handled = true;
             if (e.ClickCount == 2)
             {
@@ -943,7 +943,7 @@ namespace OpenDock
             }
             else if (!unplaced && !concealed && !tracking && now >= nextLook)
             {
-                Place p; nextLook = now.AddSeconds(!active ? 20 : top.Left && top.Bar == 0 ? 1.5 : 4);   // (sooner where the app could put a tab under the lights)
+                Place p; nextLook = now.AddSeconds(!active ? 20 : head.Left && head.Bar == 0 ? 1.5 : 4);   // (sooner where the app could put a tab under the lights)
                 if (places.TryGetValue(State, out p) && p.Hits != null) TrafficLights.LookAgain(target, this, p.Hits.Value, p.Found, p.Top);
             }
             if ((now - sampled).TotalMilliseconds > 1500) Follow();
@@ -971,7 +971,7 @@ namespace OpenDock
             if (ay > 0 && ay <= 10 * px1) { ah += ay; ay = 0; }
             if (ax + aw < 0 && ax + aw >= -6 * px1) aw = -ax;
             ax -= Math.Round(4 * px1); aw += Math.Round(4 * px1); ah += Math.Round(px1);
-            if (Hidden) { ay = 0; ah = top.Bar * own; }   // all of Windows' title bar
+            if (Hidden) { ay = 0; ah = head.Bar * own; }   // all of Windows' title bar
             int x = (int)Math.Round(fr.Right + ax), y = (int)Math.Round(fr.Top + ay), w = (int)Math.Round(aw), h = (int)Math.Round(ah);
             double k = hwnd != IntPtr.Zero ? VisualTreeHelper.GetDpi(this).DpiScaleX : App.Dpi;
             if (k <= 0) k = App.Dpi;
@@ -994,10 +994,10 @@ namespace OpenDock
             patch.CornerRadius = new CornerRadius(0, corner ? cornerPx / k : 0, 0, 0);
             // on the left: from the window's left edge, as wide as the lights need (or what's written there, see SampleLeft)
             int far = x + w - (int)Math.Round((double)fr.Left);
-            if (top.Left)
+            if (head.Left)
             {
                 int room = (int)Math.Round(TopRules.Room * px1);
-                if (leftNeed < room || top.Bar > 0) leftNeed = room;
+                if (leftNeed < room || head.Bar > 0) leftNeed = room;
                 leftCatcher.Width = leftPatch.Width = leftNeed / k; leftCatcher.Height = leftPatch.Height = h / k;
                 leftPatch.CornerRadius = new CornerRadius(!zoomedNow && atTop ? cornerPx / k : 0, 0, 0, 0);
             }
@@ -1005,13 +1005,13 @@ namespace OpenDock
             // the window moved or changed size: no fresh picture of its title bar until it has been still a moment
             if (x != lastX || y != lastY || w != lastW || h != lastH) { bool before = lastW != 0; lastX = x; lastY = y; lastW = w; lastH = h; if (before) moved = DateTime.UtcNow; }
             // grown lights get room to the left and below (transparent, so the app underneath still takes clicks)
-            int ww = top.Left ? Math.Max(w, far) : w, wh = h;
+            int ww = head.Left ? Math.Max(w, far) : w, wh = h;
             if (grown) { ww = Math.Max(ww, (int)Math.Ceiling((RowWidth * Grow + 12) * k)); wh = Math.Max(h, (int)Math.Ceiling(((h / k - D) / 2 + D * Grow + 10) * k)); }
             bool fore = Native.GetAncestor(Native.GetForegroundWindow(), 2) == target;
             if (fore != active) { active = fore; if (fore && nextLook > DateTime.UtcNow.AddMilliseconds(600)) nextLook = DateTime.UtcNow.AddMilliseconds(600); sampled = DateTime.MinValue; resample.Stop(); resample.Start(); }   // and again once the app has repainted
-            if ((DateTime.UtcNow - sampled).TotalMilliseconds > 250) { if (Hidden) SampleUnder(fr, y, h, own); else Sample(x, y + it, w - ir, h - it); if (top.Left && top.Bar == 0) SampleLeft(fr.Left, y, h, own); }
+            if ((DateTime.UtcNow - sampled).TotalMilliseconds > 250) { if (Hidden) SampleUnder(fr, y, h, own); else Sample(x, y + it, w - ir, h - it); if (head.Left && head.Bar == 0) SampleLeft(fr.Left, y, h, own); }
             if (Hidden) patch.Background = leftPatch.Background = Brushes.Transparent;   // (the cover shows, the lights are on it)
-            if (Hidden ? spans == null : patch.Background == null || (top.Left && leftPatch.Background == null)) { Conceal(); return; }   // nothing to show over the buttons yet
+            if (Hidden ? spans == null : patch.Background == null || (head.Left && leftPatch.Background == null)) { Conceal(); return; }   // nothing to show over the buttons yet
             // Right above the window in the stack: just under whatever window is above it -- skipping the
             // always-on-top ones (the Dock, the menu bar), which would make the lights always-on-top too and leave
             // them floating over the next app -- or at the top of the ordinary windows when it's the front one.
@@ -1038,10 +1038,10 @@ namespace OpenDock
                 // the window's own corner and outline stay in view: its cut-out, or Windows' rounding with its thin line
                 double kr = (scaleNow == 0 ? 96 : scaleNow) / 96.0;
                 bool win11 = Environment.OSVersion.Version.Build >= 22000, square = zoomedNow || Snapped(target, shape);
-                bar.Show(target, hwnd, shape, top.Bar, spans, Name(), active, actual > 0 ? actual : square || !win11 ? 0 : 8 * kr, actual > 0 || zoomedNow ? 0 : 1, (int)Math.Round(TopRules.Room * kr), kr);
+                bar.Show(target, hwnd, shape, head.Bar, spans, Called(), active, actual > 0 ? actual : square || !win11 ? 0 : 8 * kr, actual > 0 || zoomedNow ? 0 : 1, (int)Math.Round(TopRules.Room * kr), kr);
             }
             else bar.Hide();
-            if (named) name.Text = Name();
+            if (named) name.Text = Called();
             Paint();
         }
 
@@ -1053,7 +1053,7 @@ namespace OpenDock
             return ScreenMap.Real(() => ScreenMap.Bounds(Native.MonitorFromWindow(h, 2), out b, out work)) && CornerRules.Docked(frame, b, work);
         }
 
-        string Name() { var t = new System.Text.StringBuilder(260); GetWindowText(target, t, 260); return t.ToString(); }
+        string Called() { var t = new System.Text.StringBuilder(260); GetWindowText(target, t, 260); return t.ToString(); }
 
         // The colours right under Windows' title bar, for the cover over it: a few rows of the app's own content.
         // (A picture of the title bar itself will do while there's nothing plain under it.)
@@ -1110,7 +1110,7 @@ namespace OpenDock
         void SampleLeft(int x, int y, int h, double own)
         {
             if (tracking || (DateTime.UtcNow - moved).TotalMilliseconds < 450) return;   // (Sample has it tried again)
-            int w = Math.Max((int)Math.Round(TopRules.Room * k0()), (int)Math.Round(top.Free * own));
+            int w = Math.Max((int)Math.Round(TopRules.Room * k0()), (int)Math.Round(head.Free * own));
             bool screen = !(Glass.Lifted || !Settings.LiveGlass || Covered(x, y, w, h) || !OnScreen(x, y, w, h));
             if (!screen) { if (leftPatch.Background == null || (DateTime.UtcNow - printed).TotalSeconds > 3) PrintSample(x, y, w, h, px => { if (px != null) ProcessLeft(px, w, h, false); }); return; }
             try { ProcessLeft(Shot(x, y, w, h), w, h, true); } catch { }
@@ -1134,7 +1134,7 @@ namespace OpenDock
             for (int r = 0; r < H; r++) Buffer.BlockCopy(all, r * W * 4, cut, r * end * 4, end * 4);
             var picture = BitmapSource.Create(end, H, 96, 96, PixelFormats.Bgra32, null, cut, end * 4); picture.Freeze();
             leftPatch.Background = Fill(picture); leftNeed = end; named = written;
-            name.Text = written ? Name() : ""; name.Foreground = new SolidColorBrush(p.Light ? Color.FromArgb(205, 0, 0, 0) : Color.FromArgb(205, 255, 255, 255));
+            name.Text = written ? Called() : ""; name.Foreground = new SolidColorBrush(p.Light ? Color.FromArgb(205, 0, 0, 0) : Color.FromArgb(205, 255, 255, 255));
         }
 
         static byte[] Mirror(byte[] px, int W, int H)
@@ -1279,7 +1279,7 @@ namespace OpenDock
             }
             catch { }
             return string.Format("{0} patch={1},{2} {3}x{4} left={14} bar={15} concealed={5} suspended={6} unplaced={7} misses={8} active={9} black={10} hasPicture={11} sampledAgo={12:N1}s source={13}",
-                t.ToInt64(), lastX, lastY, lastW, lastH, concealed, suspended, unplaced, Misses, active, judge.WasBlack, lastBar != null, (DateTime.UtcNow - sampled).TotalSeconds, lastSource, top.Left, top.Bar);
+                t.ToInt64(), lastX, lastY, lastW, lastH, concealed, suspended, unplaced, Misses, active, judge.WasBlack, lastBar != null, (DateTime.UtcNow - sampled).TotalSeconds, lastSource, head.Left, head.Bar);
         }
         DateTime moved = DateTime.MinValue;
 
@@ -1335,7 +1335,7 @@ namespace OpenDock
         string painted = "";
         void Paint()
         {
-            string look = active + "/" + hover + "/" + lit + "/" + grown + "/" + zoomed + "/" + grayOff + "/" + top.Left;
+            string look = active + "/" + hover + "/" + lit + "/" + grown + "/" + zoomed + "/" + grayOff + "/" + head.Left;
             if (look == painted) return;
             painted = look;
             for (int i = 0; i < 3; i++)

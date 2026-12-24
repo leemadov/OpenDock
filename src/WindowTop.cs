@@ -102,7 +102,7 @@ namespace OpenDock
             for (int c = 0; c < n; c++)
             {
                 int color, x0 = c * cell, x1 = c == n - 1 ? W : x0 + cell;
-                bool plain = Main(px, W, H, x0, x1, out color);
+                bool plain = MainColour(px, W, H, x0, x1, out color);
                 if (!plain) busy++;
                 var last = runs.Count > 0 ? runs[runs.Count - 1] : new Span();
                 if (runs.Count > 0 && (!plain || Apart(last.Color, color) <= 9)) { last.Right = x1; runs[runs.Count - 1] = last; }
@@ -138,7 +138,7 @@ namespace OpenDock
         }
 
         // The colour most of a block has; false when no colour has most of it.
-        static bool Main(byte[] px, int W, int H, int x0, int x1, out int color)
+        static bool MainColour(byte[] px, int W, int H, int x0, int x1, out int color)
         {
             var count = new Dictionary<int, int>(); int best = 0, most = 0, all = (x1 - x0) * H;
             for (int y = 0; y < H; y++)
