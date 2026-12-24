@@ -15,7 +15,7 @@ namespace OpenDock
     static class EdgeArt
     {
         public const int Side = 26, Up = 18, Down = 36;   // how far the shadow reaches at 100%
-        const double Shadow = 0.30, Line = 0.16;
+        const double Shadow = 0.24, Line = 0.14;
 
         // One pixel of the ring around a w x h window, as blue, green, red and alpha (colours already multiplied by alpha).
         // x and y count from the window's top-left corner. Pixels wholly inside the window stay empty: the window covers them.
@@ -27,7 +27,7 @@ namespace OpenDock
             // the shadow: the same shape a little lower, fading out
             double off = Distance(x + 0.5, y + 0.5 - 7 * k, w, h, radius), reach = 27 * k;
             double fade = Math.Max(0, Math.Min(1, 1 - off / reach));
-            double shade = Shadow * fade * fade * fade;
+            double shade = Shadow * fade * fade;
             // the hairline: one pixel wide, just outside the edge
             double d = Distance(x + 0.5, y + 0.5, w, h, radius);
             double line = Line * Math.Max(0, 1 - Math.Abs(d - 0.5));
