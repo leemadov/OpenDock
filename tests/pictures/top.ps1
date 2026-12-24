@@ -86,16 +86,19 @@ if ($MacTop -eq "True" -and $m -ne 0) {
   $b = [U]::Frame($m); [U]::Click($b.L + 41, $b.T + 16, 1); Step "yellow light: minimized" ([U]::IsIconic($m))
   [T]::ShowWindow($m, 9) | Out-Null; Start-Sleep 2
   if ($n -ne 0) { [T]::SetForegroundWindow($n) | Out-Null; Start-Sleep 1; $b = [U]::Frame($n); [U]::Click($b.L + 30, $b.T + 42, 1); [T]::Lift(); [T]::Shot("$Out\4-notepad-menu.png"); [T]::Key(0x1B, $false); [T]::Key(0x1B, $true); Start-Sleep 9 }
-  # experiment: Windows' own frame drawing off for two windows
-  "ncpolicy: $([U]::Set($m, 2, 1)) $([U]::Set($n, 2, 1))"; Start-Sleep 5; [T]::Lift(); [T]::Shot("$Out\7-frame-off.png"); "mail: $([U]::Say($m))"; "notepad: $([U]::Say($n))"; Start-Sleep 9
   # dragging: a picture while the window is on its way
   $b = [U]::Frame($m); [T]::SetForegroundWindow($m) | Out-Null; Start-Sleep 2; [T]::Lift(); [T]::Go($b.L + 400, $b.T + 15); Start-Sleep -m 200; [T]::Down()
   for ($i = 1; $i -le 40; $i++) { [T]::Go($b.L + 400 + 12 * $i, $b.T + 15 + 4 * $i); Start-Sleep -m 8; if ($i -eq 30) { [T]::Shot("$Out\5-while-dragging.png") } }
   [T]::Up(); Start-Sleep 9
+  # out of the Dock's picture and back: the corners and the bar right after
+  [T]::ShowWindow($m, 6) | Out-Null; Start-Sleep 2; [T]::ShowWindow($m, 9) | Out-Null; Start-Sleep 2; [T]::SetForegroundWindow($m) | Out-Null; Start-Sleep 2; [T]::Lift(); [T]::Shot("$Out\7-back-from-minimized.png"); Start-Sleep 9
   $before = [U]::Say($m); [U]::Dump(); Get-Content "$data\lights.txt" | Select-String "^$m "
+  # quitting as usual, and starting again after a kill: every window's frame drawn by Windows again
   # GlassDock gone without a goodbye: every window as Windows draws it
   if ($p.HasExited) { "GLASSDOCK EXITED EARLY: $($p.ExitCode)" }
   Get-Process GlassDock -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 4; [T]::Shot("$Out\6-glassdock-killed.png")
+  $p = Start-Process "$App\bin\GlassDock.exe" -PassThru; Start-Sleep 9; "restarted: $([U]::Say($m)) / $([U]::Say($n))"
+  Start-Process "$App\bin\GlassDock.exe" "--quit" -Wait; Start-Sleep 5; "after quitting: mail $([U]::Say($m)) / notepad $([U]::Say($n)) / regedit $([U]::Say($r))"; [T]::Shot("$Out\8-after-quitting.png")
   "after the kill: $([U]::Say($m)) (before: $before)"
 }
 if (Test-Path "$data\error.log") { "error.log:"; Get-Content "$data\error.log" | Select-Object -First 40; Copy-Item "$data\error.log" "$Out\error.log" }

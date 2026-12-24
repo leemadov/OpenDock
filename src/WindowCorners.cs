@@ -18,6 +18,10 @@ namespace OpenDock
     // and so are Chromium / Electron apps, whose windows Windows can't clip to a shape (they keep Windows' own 8 px corners).
     // Rounding takes a window's drop shadow with it and a cut-out's edge is never smooth: WindowEdge can draw both back in
     // behind the window. The radius slider at 8 turns all of it off.
+    //
+    // Windows draws a title bar on its own, outside the cut-out, so the two top corners would stay square. While GlassDock's
+    // cover is over that title bar (WindowTop.cs) Windows is told not to draw it: then the cut-out rounds all four. As soon as
+    // the cover is out of sight, and with everything else here when GlassDock goes, Windows draws it again.
     static class WindowCorners
     {
         static readonly Dictionary<IntPtr, string> done = new Dictionary<IntPtr, string>();   // window -> what its cut-out was made for
@@ -137,7 +141,9 @@ namespace OpenDock
                 int d = (int)Math.Round(2 * Radius * (dpi == 0 ? 96 : dpi) / 96.0);
                 bool smooth = Settings.SmoothCorners && Math.Abs(own - 1) < 0.001;
                 string key = w + "x" + v + "/" + l + "," + t + (smooth ? "s" : "") + "/" + d;
-                string was;
+                string was; bool bare = TopBar.Over(h), wasBare = false;
+                if (done.TryGetValue(h, out was)) wasBare = was.EndsWith(Bare);
+                if (bare) { if (!wasBare) BareFrames.Measure(h); key += Bare; }
                 if (done.TryGetValue(h, out was) && was == key)
                 {
                     // still cut the way it was made? Some apps put their own shape back whenever they like
@@ -149,13 +155,26 @@ namespace OpenDock
                 if (first && touched.Add(h) && ShapeOf(h) == 3 /* COMPLEXREGION */) { touched.Remove(h); ownShape.Add(h); return; }   // a window with a shape of its own (a media player's skin): replacing it would lose it
                 // The part a window grows by was never painted while it was cut off, so then it's painted again. (Not when it
                 // only shrank: a second paint flashes.)
-                bool paint = first || Grew(was, w, v);
-                RegionQueue.Set(h, new RegionQueue.Cut { Left = l, Top = t, Right = l + w, Bottom = t + v, Radius = d / 2.0, Least = smooth ? 0.999 : 0.5, Paint = paint, Outline = first });
+                bool paint = first || Grew(was, w, v) || bare != wasBare;
+                RegionQueue.Set(h, new RegionQueue.Cut { Left = l, Top = t, Right = l + w, Bottom = t + v, Radius = d / 2.0, Least = smooth ? 0.999 : 0.5, Paint = paint, Outline = first || bare != wasBare, Bare = bare });
                 done[h] = key; radii[h] = d / 2.0 / own;
                 if (first) Save();
                 WindowEdge.Show(h, smooth, frame, d / 2.0);
             }
             catch (Exception ex) { App.Log(ex); }
+        }
+
+        const string Bare = "b";   // (at the end of what's noted in `done`: Windows doesn't draw this one's title bar)
+
+        // The cover over a window's title bar came or went.
+        public static void CoverChanged(IntPtr h)
+        {
+            string key;
+            if (!done.TryGetValue(h, out key)) return;
+            if (TopBar.Over(h)) { One(h); return; }
+            if (!key.EndsWith(Bare)) return;
+            done[h] = key.Substring(0, key.Length - Bare.Length);
+            if (Native.IsWindow(h)) RegionQueue.Set(h, new RegionQueue.Cut { FrameOnly = true, Paint = true, Outline = true });
         }
 
         internal static bool Grew(string key, int w, int h)
@@ -200,7 +219,7 @@ namespace OpenDock
         static void Forget(IntPtr h)
         {
             WindowEdge.Remove(h); done.Remove(h);
-            RegionQueue.Outline(h, false);
+            RegionQueue.Outline(h, false, false);
             Save();
         }
 
@@ -261,6 +280,8 @@ namespace OpenDock
             public int Left, Top, Right, Bottom; public double Radius, Least;
             public bool Paint;     // have the window painted again
             public bool Outline;   // Windows' own rounding and outline change with it (off with a cut-out, back on without)
+            public bool Bare;      // Windows doesn't draw the title bar (there's a cover over it)
+            public bool FrameOnly; // the cut-out stays as it is: only the title bar is drawn again
         }
 
         static readonly Dictionary<IntPtr, Cut> waiting = new Dictionary<IntPtr, Cut>();
@@ -275,7 +296,11 @@ namespace OpenDock
             lock (waiting)
             {
                 Cut older;
-                if (waiting.TryGetValue(h, out older)) { cut.Outline |= older.Outline; cut.Paint |= older.Paint; }
+                if (waiting.TryGetValue(h, out older))
+                {
+                    if (cut.FrameOnly && !older.FrameOnly) { older.Bare = false; older.Outline = older.Paint = true; cut = older; }
+                    cut.Outline |= older.Outline; cut.Paint |= older.Paint;
+                }
                 waiting[h] = cut;
                 if (!running.Add(h)) return;
             }
@@ -310,8 +335,9 @@ namespace OpenDock
 
         // Windows' own rounding and outline would show as a fringe outside a cut-out. (Told once per window, not on every
         // step of a resize: each time, Windows draws the frame again, which flickers.)
-        public static void Outline(IntPtr h, bool cut)
+        public static void Outline(IntPtr h, bool cut, bool bare)
         {
+            int policy = bare ? 1 /* DWMNCRP_DISABLED */ : 0 /* DWMNCRP_USEWINDOWSTYLE */; Native.DwmSetWindowAttribute(h, 2 /* DWMWA_NCRENDERING_POLICY */, ref policy, 4);
             int round = cut ? 1 /* DWMWCP_DONOTROUND */ : 2 /* DWMWCP_ROUND */; Native.DwmSetWindowAttribute(h, 33, ref round, 4);
             int border = unchecked((int)(cut ? 0xFFFFFFFE /* DWMWA_COLOR_NONE */ : 0xFFFFFFFF /* DWMWA_COLOR_DEFAULT */)); Native.DwmSetWindowAttribute(h, 34, ref border, 4);
         }
@@ -319,7 +345,8 @@ namespace OpenDock
         static void Apply(IntPtr h, Cut c)
         {
             if (!Native.IsWindow(h)) return;
-            if (!c.None && c.Outline) Outline(h, true);
+            if (!c.None && c.Outline) Outline(h, true, c.Bare);
+            if (c.FrameOnly) return;
             ScreenMap.As(h, () =>
             {
                 var rgn = c.None ? IntPtr.Zero : CornerShape.Region(c.Left, c.Top, c.Right, c.Bottom, c.Radius, c.Least);
@@ -328,7 +355,7 @@ namespace OpenDock
                 if (rgn != IntPtr.Zero) Native.DeleteObject(rgn);
                 return false;
             });
-            if (c.None && c.Outline) Outline(h, false);
+            if (c.None && c.Outline) Outline(h, false, false);
         }
     }
 }

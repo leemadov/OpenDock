@@ -86,6 +86,8 @@ namespace OpenDock
             catch (Exception ex) { App.Log(ex); }
         }
 
+        internal static byte[] TopPicture(IntPtr h, out int width, out int height) { LightsWindow w; width = height = 0; return shown.TryGetValue(h, out w) ? w.TopPicture(out width, out height) : null; }
+
         // The colour a window's top corner shows when its title bar is under a cover (0xRRGGBB); null when it isn't.
         internal static int? TopColour(IntPtr h, bool right) { LightsWindow w; return shown.TryGetValue(h, out w) ? w.TopColour(right) : null; }
 
@@ -1078,6 +1080,26 @@ namespace OpenDock
             else bar.Hide();
             if (named) name.Text = Called();
             Paint();
+        }
+
+        // The covered title bar with the lights on it, as it looks now (premultiplied BGRA), for the effects' pictures of the window:
+        // a window's own picture has Windows' title bar in it.
+        public byte[] TopPicture(out int w, out int h)
+        {
+            w = bar.Width; h = bar.Height;
+            if (!Hidden || concealed || bar.Picture == null) return null;
+            var px = (byte[])bar.Picture.Clone();
+            try
+            {
+                double k = VisualTreeHelper.GetDpi(this).DpiScaleX; int pw = Math.Min(w, (int)(leftPatch.ActualWidth * k)), ph = Math.Min(h, (int)(leftPatch.ActualHeight * k));
+                if (pw < 4 || ph < 4) return px;
+                var beadsNow = new RenderTargetBitmap(pw, ph, 96 * k, 96 * k, PixelFormats.Pbgra32); beadsNow.Render(leftPatch);
+                var b = new byte[pw * 4 * ph]; beadsNow.CopyPixels(b, pw * 4, 0);
+                for (int y = 0; y < ph; y++)
+                    for (int x = 0; x < pw; x++) { int i = (y * pw + x) * 4, o = (y * w + x) * 4, rest = 255 - b[i + 3]; for (int c = 0; c < 4; c++) px[o + c] = (byte)Math.Min(255, b[i + c] + px[o + c] * rest / 255); }
+            }
+            catch (Exception ex) { App.Log(ex); }
+            return px;
         }
 
         public int? TopColour(bool right) { return Hidden && !concealed && spans != null ? spans[right ? spans.Count - 1 : 0].Color : (int?)null; }
