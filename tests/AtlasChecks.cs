@@ -119,6 +119,7 @@ namespace OpenDock
                 Liquid.Dock = true;
                 try { return Liquid.Smear(Liquid.RenderLens(half, 960, 60, new Rect(10, 8, 464, 35), 10, 7, 13, false, 0, 1.5, 0.7, 0.55, 2.5, true), 10, 7, 1.5); } finally { Liquid.Dock = false; }
             }, () => Liquid.Pane(half, 960, 60, new Rect(10, 8, 464, 35), 10, 0.5, global::Atlas.GlassLook.ControlCenter, false, 928, 70, 1.4));
+            Time("The same while something moves", 40, () => Liquid.RenderLens(half, 960, 60, new Rect(10, 8, 464, 35), 10, 7, 13, false, 0, 1.5, 0.7, 0.55, 2.5, true), () => Liquid.Pane(half, 960, 60, new Rect(10, 8, 464, 35), 10, 0.5, global::Atlas.GlassLook.ControlCenter, false, 0, 0, 1.4));
             Time("Control Center, 14 tiles", 12, () => { BitmapSource b = null; Liquid.Look = true; try { foreach (var t in Tiles) b = Liquid.RenderLens(scene, W, H, t, 32, 19, 38, false, 0, 1.5, 0, 1, 2.5, true); } finally { Liquid.Look = false; } return b; },
                 () => { BitmapSource b = null; foreach (var t in Tiles) b = Liquid.Pane(scene, W, H, t, 32, 1, global::Atlas.GlassLook.ControlCenter, false); return b; });
             Time("Window 920 x 660, quarter-size capture", 40, () => Liquid.RenderLens(scene, W, H, new Rect(0, 0, 230, 165), 6, 0, 0, false, 0, 1.5, 0.5, 1, 0, true),

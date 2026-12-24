@@ -404,6 +404,7 @@ namespace OpenDock
         }
 
         // Bends the captured backdrop at the pane's edge -- only when the pane moved or the picture changed.
+        DispatcherTimer settle; bool fine;
         void LensPane(Rect pane, double radius)
         {
             if (!live || capPx == null || pane.Width < 4 || pane.Height < 4) { lensImg.Visibility = Visibility.Collapsed; return; }
@@ -418,9 +419,18 @@ namespace OpenDock
                 BitmapSource lensed;
                 if (Liquid.Own)
                 {
-                    // the capture is half the screen's size; the glass over it is drawn at full size, so its edge is a fine line
-                    double full = App.Dpi;
-                    lensImg.Source = Liquid.Pane(capPx, capW, capH, r, radius * sy, sy, global::Atlas.GlassLook.ControlCenter, false, (int)Math.Round(pane.Width * full), (int)Math.Round(pane.Height * full), 1.4);
+                    // the capture is half the screen's size; the glass over it is drawn at full size, so its edge is a fine line. While
+                    // something moves (a window behind the Dock, the Dock itself swelling) half the size does, at a quarter of the
+                    // work, and the fine one follows as soon as it's still.
+                    bool moving = !fine && (DateTime.UtcNow < burstUntil || !lensDirty);
+                    fine = false;
+                    double full = moving ? App.Dpi / 2 : App.Dpi;
+                    if (moving)
+                    {
+                        if (settle == null) { settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) }; settle.Tick += delegate { settle.Stop(); if (closed) return; fine = lensDirty = true; StartLoop(); }; }
+                        settle.Stop(); settle.Start();
+                    }
+                    lensImg.Source = Liquid.Pane(capPx, capW, capH, r, radius * sy, sy, global::Atlas.GlassLook.ControlCenter, false, (int)Math.Round(pane.Width * full), (int)Math.Round(pane.Height * full), 1.4, true, 0, 1.3);   // (calmer color than Control Center's: grass or sand behind the whole Dock would turn orange)
                 }
                 else
                 {

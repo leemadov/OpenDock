@@ -1,8 +1,8 @@
 # Real pictures of GlassDock on a Windows desktop: starts bin\GlassDock.exe over a photo, opens a few windows, and saves the
 # screen. For a computer nobody is using (GitHub's test computers): it moves the pointer, changes the wallpaper and writes
 # GlassDock's settings.
-#   powershell -File tests\pictures\pictures.ps1 <folder with bin\GlassDock.exe> <folder for the pictures> <photo> <dark|light>
-param([string]$App, [string]$Out, [string]$Photo, [string]$Theme = "dark")
+#   powershell -File tests\pictures\pictures.ps1 <folder with bin\GlassDock.exe> <folder for the pictures> <photo> <dark|light> <main|buttons|panels> <icon style>
+param([string]$App, [string]$Out, [string]$Photo, [string]$Theme = "dark", [string]$Scene = "main", [int]$Icons = 0)
 $ErrorActionPreference = "Continue"
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path; $Photo = (Resolve-Path $Photo).Path; $App = (Resolve-Path $App).Path
@@ -19,6 +19,11 @@ public static class T {
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int t, bool r);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+  public static void Right() { mouse_event(8, 0, 0, 0, IntPtr.Zero); Thread.Sleep(60); mouse_event(16, 0, 0, 0, IntPtr.Zero); }
+  public static void Click() { Down(); Thread.Sleep(90); Up(); }
   delegate bool EP(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EP p, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -53,28 +58,64 @@ Set-ItemProperty "HKCU:\Control Panel\Desktop" WallpaperStyle 10; Set-ItemProper
 Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "had a window: $($_.ProcessName) $($_.MainWindowTitle)"; [T]::ShowWindow($_.MainWindowHandle, 6) | Out-Null }
 $data = "$env:APPDATA\GlassDock"; Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $data | Out-Null
 $appearance = if ($Theme -eq "light") { 1 } else { 2 }
-@("Appearance=$appearance", "SetupOffered=True", "SetupDone=True", "FirstRun=False", "UpdateBanner=False", "IncludePreviewUpdates=False", "CornerTopLeft=5", "Magnify=False",
+@("Appearance=$appearance", "SetupOffered=True", "SetupDone=True", "FirstRun=False", "UpdateBanner=False", "IncludePreviewUpdates=False", "CornerTopLeft=5", "Magnify=False", "IconStyle=$Icons",
   "pin=Finder|finder", "pin=Launchpad|launchpad", "pin=Notepad|$env:WINDIR\notepad.exe", "pin=Paint|$env:WINDIR\System32\mspaint.exe", "pin=Calculator|$env:WINDIR\System32\calc.exe", "pin=Terminal|$env:WINDIR\System32\cmd.exe", "pin=Settings|settings") | Set-Content "$data\settings.txt"
 $p = Start-Process "$App\bin\GlassDock.exe" -PassThru
-Start-Sleep 9
-[T]::Go(960, 500); Start-Sleep 1
-[T]::Lift(); [T]::Shot("$Out\1-desktop-and-dock.png"); [T]::List() | Set-Content "$Out\windows.txt"
-Start-Sleep 9
-"One line of text.`r`nAnother line." | Set-Content "$env:TEMP\Notes.txt"
-Start-Process notepad.exe "$env:TEMP\Notes.txt"; Start-Process explorer.exe "$env:WINDIR"
-Start-Sleep 5
-$n = [T]::Find("Notepad", ""); $e = [T]::Find("CabinetWClass", "")
-if ($e -ne 0) { [T]::MoveWindow($e, 860, 180, 900, 560, $true) | Out-Null }
-if ($n -ne 0) { [T]::MoveWindow($n, 200, 260, 760, 520, $true) | Out-Null; [T]::SetForegroundWindow($n) | Out-Null }
-Start-Sleep 3
-[T]::Lift(); [T]::Shot("$Out\2-windows-with-lights.png"); [T]::List() | Set-Content "$Out\windows2.txt"
-Start-Sleep 9
-[T]::Go(870, 282); Start-Sleep 1; [T]::Go(872, 283); Start-Sleep 1
-[T]::Lift(); [T]::Shot("$Out\3-pointer-near-lights.png")
-Start-Sleep 9
-# Control Center, from the hot corner
-[T]::Go(300, 300); Start-Sleep 1; [T]::Go(0, 0); Start-Sleep 2; [T]::Go(700, 600); Start-Sleep 1
-[T]::Lift(); [T]::Shot("$Out\4-control-center.png"); [T]::List() | Set-Content "$Out\windows4.txt"
+Start-Sleep 8
+function Shoot($name) { [T]::Lift(); [T]::Shot("$Out\$name.png"); [T]::List() | Set-Content "$Out\$name.txt" }
+function Wait-Glass { Start-Sleep 10 }   # the glass stands still for 8 s after a picture
+function Notes {
+  "One line of text.`r`nAnother line." | Set-Content "$env:TEMP\Notes.txt"
+  Start-Process notepad.exe "$env:TEMP\Notes.txt"; Start-Sleep 3
+  $script:n = [T]::Find("Notepad", "")
+  [T]::MoveWindow($n, 200, 260, 760, 520, $true) | Out-Null; [T]::SetForegroundWindow($n) | Out-Null; Start-Sleep 3
+}
+if ($Scene -eq "main") {
+  [T]::Go(960, 500); Start-Sleep 1
+  Shoot "1-desktop-and-dock"; Wait-Glass
+  Start-Process explorer.exe "$env:WINDIR"; Start-Sleep 3
+  $e = [T]::Find("CabinetWClass", ""); if ($e -ne 0) { [T]::MoveWindow($e, 860, 180, 900, 560, $true) | Out-Null }
+  Notes
+  Shoot "2-windows-with-lights"; Wait-Glass
+  # Control Center, from the hot corner
+  [T]::Go(300, 300); Start-Sleep 1; [T]::Go(0, 0); Start-Sleep 2; [T]::Go(700, 600); Start-Sleep 1
+  Shoot "4-control-center"
+}
+if ($Scene -eq "buttons") {
+  Notes
+  # yellow 874, green 902, red 930 at y 276
+  [T]::Go(600, 500); Start-Sleep 1; [T]::Go(904, 278); Start-Sleep -Milliseconds 300; [T]::Down(); Start-Sleep -Milliseconds 900
+  $c = [T]::Find("", "Move & Resize"); "hold green: Move & Resize open = $($c -ne 0)"
+  [T]::Up(); Start-Sleep 1
+  "after letting go: still open = $([T]::Find('', 'Move & Resize') -ne 0), maximized = $([T]::IsZoomed($n))"
+  Shoot "5-hold-green"; Wait-Glass
+  [T]::Go(300, 900); [T]::Click(); Start-Sleep 1; [T]::SetForegroundWindow($n) | Out-Null; Start-Sleep 1
+  "clicked away: open = $([T]::Find('', 'Move & Resize') -ne 0)"
+  [T]::Go(904, 279); Start-Sleep -Milliseconds 200; [T]::Click(); Start-Sleep 2
+  "click green: maximized = $([T]::IsZoomed($n))"
+  [T]::Go(1700, 60); Start-Sleep 1; [T]::Go(1862, 45); Start-Sleep -Milliseconds 400
+  Shoot "6-maximized"
+  [T]::Go(1866, 46); Start-Sleep -Milliseconds 100; [T]::Click(); Start-Sleep 2; "click green again: maximized = $([T]::IsZoomed($n))"
+  [T]::Go(600, 500); Start-Sleep 1; [T]::Go(903, 278); Start-Sleep -Milliseconds 1400
+  "resting on green: Move & Resize open = $([T]::Find('', 'Move & Resize') -ne 0)"
+  [T]::Go(300, 900); [T]::Click(); Start-Sleep 1; [T]::SetForegroundWindow($n) | Out-Null; Start-Sleep 1
+  # pressed on red, let go elsewhere: nothing may happen
+  [T]::Go(930, 277); Start-Sleep -Milliseconds 200; [T]::Down(); Start-Sleep -Milliseconds 200; [T]::Go(930, 400); Start-Sleep -Milliseconds 200; [T]::Up(); Start-Sleep 1
+  "red, let go elsewhere: window still there = $([T]::IsWindow($n))"
+  [T]::Go(873, 277); Start-Sleep -Milliseconds 200; [T]::Click(); Start-Sleep 2; "click yellow: minimized = $([T]::IsIconic($n))"
+  [T]::ShowWindow($n, 9) | Out-Null; [T]::SetForegroundWindow($n) | Out-Null; Start-Sleep 3
+  [T]::Go(931, 277); Start-Sleep -Milliseconds 200; [T]::Click(); Start-Sleep 2; "click red: closed = $(-not [T]::IsWindow($n))"
+}
+if ($Scene -eq "panels") {
+  [T]::Go(530, 1045); Start-Sleep 1; [T]::Click(); Start-Sleep 5; [T]::Go(960, 700); Start-Sleep 2
+  Shoot "7-finder"; Wait-Glass
+  [T]::Go(760, 1064); Start-Sleep 1; [T]::Right(); Start-Sleep 2
+  Shoot "8-menu"; Wait-Glass
+  [T]::Key(0x1B, $false); [T]::Key(0x1B, $true); Start-Sleep 1
+  [T]::Key(0x12, $false); [T]::Key(0x20, $false); [T]::Key(0x20, $true); [T]::Key(0x12, $true); Start-Sleep 2
+  [T]::Key(0x4E, $false); [T]::Key(0x4E, $true); [T]::Key(0x4F, $false); [T]::Key(0x4F, $true); Start-Sleep 2
+  Shoot "9-spotlight"
+}
 if ($p.HasExited) { "GLASSDOCK EXITED: $($p.ExitCode)" }
 "memory $([int]($p.WorkingSet64/1MB)) MB, processor $($p.TotalProcessorTime.TotalSeconds) s"
 Copy-Item "$data\error.log" "$Out\error.log" -ErrorAction SilentlyContinue
@@ -83,7 +124,7 @@ Start-Process "$App\bin\GlassDock.exe" "--quit" -Wait; Start-Sleep 3
 if (-not $p.HasExited) { "did not quit in 3 s"; Stop-Process -Id $p.Id -Force }
 Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
 # the pictures in the log as well, for reading them back without the download
-foreach ($f in Get-ChildItem $Out -Include *.jpg, *.txt -Recurse) {
+foreach ($f in Get-ChildItem $Out -Include *.jpg, *.txt, *.log -Recurse) {
   "@@begin $($f.Name)"
   $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
   for ($i = 0; $i -lt $b.Length; $i += 8000) { "@@" + $b.Substring($i, [Math]::Min(8000, $b.Length - $i)) }

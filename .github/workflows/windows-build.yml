@@ -5,6 +5,10 @@ on:
   push:
     branches: ["atlas/**"]
 
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -38,25 +42,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: ["", fix/lights-and-corners]
-        theme: [dark, light]
-    name: pictures ${{ matrix.theme }} ${{ matrix.ref || 'this branch' }}
+        include:
+          - { name: main-dark, theme: dark, scene: main, photo: gyeongju-light }
+          - { name: main-light, theme: light, scene: main, photo: gyeongju-light }
+          - { name: main-snow-clear-icons, theme: dark, scene: main, photo: gurudongmar-light, icons: 2 }
+          - { name: main-black, theme: dark, scene: main, photo: flux-dark }
+          - { name: buttons, theme: dark, scene: buttons, photo: stromboli-light }
+          - { name: panels-dark, theme: dark, scene: panels, photo: gyeongju-light }
+          - { name: panels-light, theme: light, scene: panels, photo: gyeongju-light }
+    name: pictures ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.ref }}
-          path: app
       - name: Build
         shell: cmd
-        run: cd app && call build.bat
+        run: call build.bat
       - name: Pictures
         shell: powershell
-        run: tests\pictures\pictures.ps1 app out wallpapers\gyeongju-light.jpg ${{ matrix.theme }}
+        run: tests\pictures\pictures.ps1 . out wallpapers\${{ matrix.photo }}.jpg ${{ matrix.theme }} ${{ matrix.scene }} ${{ matrix.icons || 0 }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pictures-${{ matrix.theme }}-${{ matrix.ref == '' && 'new' || 'before' }}
+          name: pictures-${{ matrix.name }}
           path: out

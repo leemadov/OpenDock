@@ -143,17 +143,18 @@ namespace OpenDock
         // the desktop, Regular (light or dark) the one for cards and menus full of text. `outW` x `outH`: a larger result than the
         // picture's own pixels, so the edge stays sharp over a small capture. `sigma`: how much the picture is blurred already, in its
         // pixels. The corners are left whole: whatever shows the glass cuts them itself.
-        internal static BitmapSource Pane(byte[] src, int sw, int sh, Rect r, double radius, double k, global::Atlas.GlassLook look, bool dark, int outW = 0, int outH = 0, double sigma = 0, bool rim = true, double magnify = 0)
+        internal static BitmapSource Pane(byte[] src, int sw, int sh, Rect r, double radius, double k, global::Atlas.GlassLook look, bool dark, int outW = 0, int outH = 0, double sigma = 0, bool rim = true, double magnify = 0, double saturation = 0)
         {
             if (outW < 1) outW = Math.Max(1, (int)Math.Round(r.Width));
             if (outH < 1) outH = Math.Max(1, (int)Math.Round(r.Height));
             double scale = Math.Max(0.1, k) * outW / Math.Max(1, r.Width), points = Math.Max(0, radius) / Math.Max(0.1, k);
             var pane = new global::Atlas.GlassPane { Look = look, Dark = dark, Scale = scale, Radius = points, Blurred = sigma / Math.Max(0.1, k) };
-            if (!rim || magnify > 0)
+            if (!rim || magnify > 0 || saturation > 0)
             {
                 var style = global::Atlas.GlassStyle.Of(look);
                 if (!rim) style.Rim = style.DarkRim = 0;
                 if (magnify > 0) style.Magnify = (float)magnify;
+                if (saturation > 0) style.Saturation = style.DarkSaturation = (float)saturation;
                 pane.Style = style;
             }
             var px = global::Atlas.LiquidGlass.Render(src, sw, sh, r.X, r.Y, r.Width, r.Height, outW, outH, pane);
