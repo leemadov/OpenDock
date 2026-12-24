@@ -16,7 +16,8 @@ namespace OpenDock
     // the setting is turned off or GlassDock quits, and any a crashed GlassDock left behind are put back at the next start.
     // Windows that are maximized, full screen, run as administrator, or aren't ordinary app windows are left alone,
     // and so are Chromium / Electron apps, whose windows Windows can't clip to a shape (they keep Windows' own 8 px corners).
-    // Rounding takes a window's drop shadow with it and its edge isn't smoothed; the radius slider at 8 turns all of it off.
+    // Rounding takes a window's drop shadow with it and a cut-out's edge is never smooth: WindowEdge can draw both back in
+    // behind the window. The radius slider at 8 turns all of it off.
     static class WindowCorners
     {
         static readonly Dictionary<IntPtr, string> done = new Dictionary<IntPtr, string>();   // window -> what its cut-out was made for
@@ -87,7 +88,7 @@ namespace OpenDock
                 if (!Active) { PutBack(); return; }
                 if (dragged != IntPtr.Zero && !ScreenMap.InMoveSize(dragged)) dragged = IntPtr.Zero;   // (let go without a word)
                 foreach (var h in done.Keys.Concat(touched).Concat(ownShape).Concat(truces.Keys).Concat(last.Keys).Distinct().Where(k => !Native.IsWindow(k)).ToList())
-                { done.Remove(h); radii.Remove(h); touched.Remove(h); ownShape.Remove(h); truces.Remove(h); last.Remove(h); }
+                { done.Remove(h); radii.Remove(h); touched.Remove(h); ownShape.Remove(h); truces.Remove(h); last.Remove(h); WindowEdge.Remove(h); }
                 foreach (var w in App.Wins) One(w.Hwnd);
                 foreach (var h in done.Keys.Where(k => !App.Wins.Any(w => w.Hwnd == k)).ToList()) One(h);   // (dialogs aren't in the Dock's list)
                 Save();
@@ -121,6 +122,7 @@ namespace OpenDock
                 if (!ScreenMap.Frame(h, out real, out frame)) return;
                 last[h] = DateTime.UtcNow;
                 var act = CornerRules.Decide(LookAt(h, frame));
+                if (act == CornerRules.Act.Keep && done.ContainsKey(h)) WindowEdge.Follow(h);
                 if (act == CornerRules.Act.Ignore || act == CornerRules.Act.Keep || ownShape.Contains(h)) return;
                 if (act == CornerRules.Act.Plain) { Clear(h); return; }
                 Truce truce; truces.TryGetValue(h, out truce);
@@ -133,12 +135,13 @@ namespace OpenDock
                 int w = (int)Math.Round((frame.Right - frame.Left) * own), v = (int)Math.Round((frame.Bottom - frame.Top) * own);
                 uint dpi = TrafficLights.DpiOf(h);
                 int d = (int)Math.Round(2 * Radius * (dpi == 0 ? 96 : dpi) / 96.0);
-                string key = w + "x" + v + "/" + l + "," + t + "/" + d;
+                bool smooth = Settings.SmoothCorners && Math.Abs(own - 1) < 0.001;
+                string key = w + "x" + v + "/" + l + "," + t + (smooth ? "s" : "") + "/" + d;
                 string was;
                 if (done.TryGetValue(h, out was) && was == key)
                 {
                     // still cut the way it was made? Some apps put their own shape back whenever they like
-                    if (RegionQueue.Busy(h) || HasOurShape(h, w, v)) return;
+                    if (RegionQueue.Busy(h) || HasOurShape(h, w, v)) { WindowEdge.Follow(h); return; }
                     if (truce == null) truces[h] = truce = new Truce();
                     if (truce.Lost(DateTime.UtcNow)) { Forget(h); return; }   // its own shape stays; only Windows' rounding and outline come back
                 }
@@ -147,9 +150,10 @@ namespace OpenDock
                 // The part a window grows by was never painted while it was cut off, so then it's painted again. (Not when it
                 // only shrank: a second paint flashes.)
                 bool paint = first || Grew(was, w, v);
-                RegionQueue.Set(h, new RegionQueue.Cut { Left = l, Top = t, Right = l + w, Bottom = t + v, Radius = d / 2.0, Least = 0.5, Paint = paint, Outline = first });
+                RegionQueue.Set(h, new RegionQueue.Cut { Left = l, Top = t, Right = l + w, Bottom = t + v, Radius = d / 2.0, Least = smooth ? 0.999 : 0.5, Paint = paint, Outline = first });
                 done[h] = key; radii[h] = d / 2.0 / own;
                 if (first) Save();
+                WindowEdge.Show(h, smooth, frame, d / 2.0);
             }
             catch (Exception ex) { App.Log(ex); }
         }
@@ -186,6 +190,7 @@ namespace OpenDock
         // on every move of every window.)
         static void Clear(IntPtr h)
         {
+            WindowEdge.Remove(h);
             if (!done.Remove(h)) return;
             if (Native.IsWindow(h)) RegionQueue.Set(h, new RegionQueue.Cut { None = true, Paint = true, Outline = true });
             Save();
@@ -194,7 +199,7 @@ namespace OpenDock
         // The app keeps its own shape: only what GlassDock told Windows about its frame is taken back.
         static void Forget(IntPtr h)
         {
-            done.Remove(h);
+            WindowEdge.Remove(h); done.Remove(h);
             RegionQueue.Outline(h, false);
             Save();
         }

@@ -13,7 +13,7 @@ namespace OpenDock
         static void Need(bool ok, string what) { if (!ok) throw new Exception(what); }
         static Native.RECT R(int l, int t, int r, int b) { return new Native.RECT { Left = l, Top = t, Right = r, Bottom = b }; }
 
-        public static void Run() { Shape(); Rules(); Peace(); Queue(); Places(); Pictures(); }
+        public static void Run() { Shape(); Rules(); Peace(); Queue(); Places(); Pictures(); Edge(); }
 
         static void Shape()
         {
@@ -144,6 +144,32 @@ namespace OpenDock
             Need(j.Accept(clean(Bar(142, 31, 90, true), false), false, true), "a real change under a menu is missed");
             Need(!j.Accept(clean(Bar(142, 31, 0, false), true), true, true) && !j.Accept(clean(Bar(142, 31, 0, false), true), true, true) && j.Accept(clean(Bar(142, 31, 0, false), true), true, true), "black: only when it stays");
             j.Forget(); Need(j.Accept(clean(Bar(142, 31, 0, false), true), true, true), "a black title bar at another size");
+        }
+
+        static void Edge()
+        {
+            int w = 300, h = 200; double radius = 20;
+            var bodies = new[] { 0x112233, 0x112233, 0x112233, 0x112233 };
+            var strips = EdgeArt.Strips(w, h, radius, 1);
+            for (int a = 0; a < 4; a++) for (int b = a + 1; b < 4; b++)
+                Need(strips[a].Right <= strips[b].Left || strips[b].Right <= strips[a].Left || strips[a].Bottom <= strips[b].Top || strips[b].Bottom <= strips[a].Top, "strips overlap: the shadow would be twice as dark there");
+            foreach (var s in strips)
+            {
+                var px = EdgeArt.Paint(s, w, h, radius, 1, bodies); int W = s.Right - s.Left;
+                Need(px.Length == W * (s.Bottom - s.Top) * 4, "strip size");
+                for (int y = s.Top; y < s.Bottom; y++)
+                    for (int x = s.Left; x < s.Right; x++)
+                    {
+                        int i = ((y - s.Top) * W + x - s.Left) * 4;
+                        Need(px[i] <= px[i + 3] && px[i + 1] <= px[i + 3] && px[i + 2] <= px[i + 3], "colour brighter than its alpha");
+                        bool inWindow = x >= 0 && y >= 0 && x < w && y < h && CornerShape.Cover(Math.Min(x, w - 1 - x), Math.Min(y, h - 1 - y), radius) >= 0.999;
+                        if (inWindow) Need(px[i + 3] == 0, "something is drawn under the window itself");
+                        byte pb, pg, pr, pa; EdgeArt.Pixel(x, y, w, h, radius, 1, bodies[0], out pb, out pg, out pr, out pa);
+                        Need(Math.Abs(pa - px[i + 3]) <= 1, "a strip differs from the ring it's cut from");
+                    }
+                Need(Enumerable.Range(0, W).All(x => s.Top >= 0 || px[x * 4 + 3] <= 3), "the shadow is cut off at the top");
+                if (s.Bottom > h) Need(Enumerable.Range(0, W).All(x => px[((s.Bottom - s.Top - 1) * W + x) * 4 + 3] <= 3), "the shadow is cut off at the bottom");
+            }
         }
     }
 }

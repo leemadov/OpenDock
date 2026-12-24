@@ -2002,7 +2002,8 @@ namespace OpenDock
             // small GlassDock windows (Finder, Settings...) get a macOS-sized corner; 8 is Windows 11's own
             AddSlider(corners, "Window corner radius (small windows)", 8, 36, Settings.WindowCorner, v => Settings.WindowCorner = (int)Math.Round(v));
             AddSwitch(corners, "Round other apps' windows too", Settings.RoundOtherWindows, v => Settings.RoundOtherWindows = v);
-            Note(body, "Windows get this corner radius, like macOS. 8 is Windows 11's own, with its shadow. Rounded windows lose their drop shadow and their edge is not smoothed. Maximized and full-screen windows, and apps running as administrator, are left alone. Turn it off and every window goes back exactly as it was.");
+            AddSwitch(corners, "Smooth edges and shadow (new)", Settings.SmoothCorners, v => Settings.SmoothCorners = v);
+            Note(body, "Windows get this corner radius, like macOS. 8 is Windows 11's own, with its shadow. Rounded windows lose their drop shadow and their edge is stepped, unless smooth edges and shadow are on: then GlassDock draws both behind other apps' windows. A window has Windows' own corners while you resize it. Maximized and full-screen windows, and apps running as administrator, are left alone. Turn it off and every window goes back exactly as it was.");
 
             body.Children.Add(Heading("Icons"));
             var icons = Group(body);
