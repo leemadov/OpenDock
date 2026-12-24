@@ -1,0 +1,31 @@
+# Builds GlassDock and runs its checks on a real Windows computer, for test branches only.
+name: Windows build
+
+on:
+  push:
+    branches: ["atlas/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # this branch, and the ones it is compared with
+        ref: ["", main, fix/top-five, fix/lights-and-corners]
+    name: build ${{ matrix.ref || 'this branch' }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - name: Build
+        shell: cmd
+        run: call build.bat
+      - name: Checks
+        if: always()
+        shell: cmd
+        run: call build.bat check
