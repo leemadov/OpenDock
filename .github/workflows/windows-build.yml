@@ -29,3 +29,30 @@ jobs:
         if: always()
         shell: cmd
         run: call build.bat check
+
+  pictures:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ["", fix/lights-and-corners]
+        theme: [dark, light]
+    name: pictures ${{ matrix.theme }} ${{ matrix.ref || 'this branch' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: app
+      - name: Build
+        shell: cmd
+        run: cd app && call build.bat
+      - name: Pictures
+        shell: powershell
+        run: tests\pictures\pictures.ps1 app out wallpapers\gyeongju-light.jpg ${{ matrix.theme }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.theme }}-${{ matrix.ref == '' && 'new' || 'before' }}
+          path: out
