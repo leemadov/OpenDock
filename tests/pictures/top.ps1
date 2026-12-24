@@ -18,6 +18,10 @@ public static class U {
   [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern uint RegisterWindowMessage(string s);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int n);
+  public static int Set(IntPtr h, int a, int v) { return DwmSetWindowAttribute(h, a, ref v, 4); }
+  [DllImport("user32.dll")] static extern bool SystemParametersInfo(int a, int b, IntPtr c, int d);
+  public static void FullDrag() { SystemParametersInfo(37, 1, IntPtr.Zero, 2); }
   public static R Frame(IntPtr h) { R r; DwmGetWindowAttribute(h, 9, out r, 16); return r; }
   public static string Say(IntPtr h) { var r = Frame(h); int nc; DwmGetWindowAttribute(h, 1, out nc, 4); return r.L + "," + r.T + " " + (r.Rt - r.L) + "x" + (r.B - r.T) + (IsZoomed(h) ? " maximized" : "") + (IsIconic(h) ? " minimized" : "") + " style " + GetWindowLong(h, -16).ToString("X") + " dwm-frame " + nc; }
   public static void Drag(int x, int y, int dx, int dy) { T.Go(x, y); Thread.Sleep(300); T.Down(); Thread.Sleep(150); for (int i = 1; i <= 20; i++) { T.Go(x + dx * i / 20, y + dy * i / 20); Thread.Sleep(15); } Thread.Sleep(100); T.Up(); Thread.Sleep(900); }
@@ -25,7 +29,7 @@ public static class U {
   public static void Dump() { PostMessage((IntPtr)0xFFFF, RegisterWindowMessage("OpenDockLightsDump"), IntPtr.Zero, IntPtr.Zero); Thread.Sleep(600); }
 }
 "@)
-[T]::Aware()
+[T]::Aware(); [U]::FullDrag()
 $light = if ($Theme -eq "light") { 1 } else { 0 }
 $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 New-Item -Force $key -ErrorAction SilentlyContinue | Out-Null
@@ -82,6 +86,8 @@ if ($MacTop -eq "True" -and $m -ne 0) {
   $b = [U]::Frame($m); [U]::Click($b.L + 41, $b.T + 16, 1); Step "yellow light: minimized" ([U]::IsIconic($m))
   [T]::ShowWindow($m, 9) | Out-Null; Start-Sleep 2
   if ($n -ne 0) { [T]::SetForegroundWindow($n) | Out-Null; Start-Sleep 1; $b = [U]::Frame($n); [U]::Click($b.L + 30, $b.T + 42, 1); [T]::Lift(); [T]::Shot("$Out\4-notepad-menu.png"); [T]::Key(0x1B, $false); [T]::Key(0x1B, $true); Start-Sleep 9 }
+  # experiment: Windows' own frame drawing off for two windows
+  "ncpolicy: $([U]::Set($m, 2, 1)) $([U]::Set($n, 2, 1))"; Start-Sleep 5; [T]::Lift(); [T]::Shot("$Out\7-frame-off.png"); "mail: $([U]::Say($m))"; "notepad: $([U]::Say($n))"; Start-Sleep 9
   # dragging: a picture while the window is on its way
   $b = [U]::Frame($m); [T]::SetForegroundWindow($m) | Out-Null; Start-Sleep 2; [T]::Lift(); [T]::Go($b.L + 400, $b.T + 15); Start-Sleep -m 200; [T]::Down()
   for ($i = 1; $i -le 40; $i++) { [T]::Go($b.L + 400 + 12 * $i, $b.T + 15 + 4 * $i); Start-Sleep -m 8; if ($i -eq 30) { [T]::Shot("$Out\5-while-dragging.png") } }
@@ -89,7 +95,7 @@ if ($MacTop -eq "True" -and $m -ne 0) {
   $before = [U]::Say($m); [U]::Dump(); Get-Content "$data\lights.txt" | Select-String "^$m "
   # GlassDock gone without a goodbye: every window as Windows draws it
   if ($p.HasExited) { "GLASSDOCK EXITED EARLY: $($p.ExitCode)" }
-  Get-Process GlassDock -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -m 900; [T]::Shot("$Out\6-glassdock-killed.png")
+  Get-Process GlassDock -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 4; [T]::Shot("$Out\6-glassdock-killed.png")
   "after the kill: $([U]::Say($m)) (before: $before)"
 }
 if (Test-Path "$data\error.log") { "error.log:"; Get-Content "$data\error.log" | Select-Object -First 40; Copy-Item "$data\error.log" "$Out\error.log" }
