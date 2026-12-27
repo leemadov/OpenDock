@@ -19,6 +19,20 @@ namespace OpenDock
         [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr window, out uint affinity);
         static readonly BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
 
+
+        // Locate controls through the logical tree rather than assuming a native window title
+        // or hard-coded child indexes; the modal Sheet wraps its body in a Grid and Border.
+        static System.Collections.Generic.IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+        {
+            if (root == null) yield break;
+            foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            {
+                var match = child as T;
+                if (match != null) yield return match;
+                foreach (var nested in Descendants<T>(child)) yield return nested;
+            }
+        }
+
         static void View(FinderWindow finder, bool list)
         {
             typeof(FinderWindow).GetMethod("SetView", Private).Invoke(finder, new object[] { list, false });
@@ -126,17 +140,25 @@ namespace OpenDock
                         closeDialog.Tick += delegate
                         {
                             closeDialog.Stop();
-                            var dialog = app.Windows.Cast<Window>().First(w => w.Title == "Rename");
+                            var dialog = app.Windows.Cast<Window>().Single(w => w.IsVisible &&
+                                Descendants<TextBlock>(w.Content as DependencyObject).Any(t => t.Text == "Rename “Report.csv”"));
                             Capture(dialog, "rename-dialog");
-                            var body = (StackPanel)dialog.Content;
-                            ((TextBox)body.Children[1]).Text = "Renamed report.csv";
-                            ((Button)((StackPanel)body.Children[2]).Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            var input = Descendants<TextBox>(dialog.Content as DependencyObject).Single(t => t.Text == "Report.csv");
+                            var renameButton = Descendants<Button>(dialog.Content as DependencyObject).Single(b =>
+                                b.IsDefault && b.Content is TextBlock && ((TextBlock)b.Content).Text == "Rename");
+                            input.Text = "Renamed report.csv";
+                            renameButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         };
+                        string original = Path.Combine(fixture, "Report.csv");
+                        byte[] expected = File.ReadAllBytes(original);
                         closeDialog.Start();
                         typeof(FinderWindow).GetMethod("RenameSelection", Private).Invoke(finder, null);
                         string renamed = Path.Combine(fixture, "Renamed report.csv");
-                        if (!File.Exists(renamed) || File.ReadAllText(renamed) != "Name,Value\r\nSample,42\r\n") throw new Exception("rename dialog didn't preserve file contents");
-                        File.Move(renamed, Path.Combine(fixture, "Report.csv"));
+                        if (!File.Exists(renamed)) throw new Exception("rename dialog did not create destination");
+                        if (File.Exists(original)) throw new Exception("rename dialog left the old filename in place");
+                        if (!expected.SequenceEqual(File.ReadAllBytes(renamed))) throw new Exception("rename dialog changed file bytes");
+                        Console.WriteLine("rename dialog: destination exists, original removed, file bytes unchanged");
+                        File.Move(renamed, original);
                         var changed = (Action)typeof(Settings).GetField("Changed", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
                         Settings.LiveGlass = true; changed();
                         Settings.LiveGlass = false; changed(); Capturable(dock); Capturable(finder);
