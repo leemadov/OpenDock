@@ -901,7 +901,12 @@ namespace OpenDock
                 {
                     var start = b != null ? b.Color : (Application.Current.TryFindResource(pair.Item1) as SolidColorBrush ?? new SolidColorBrush(pair.Item2)).Color;
                     b = new SolidColorBrush(start);
+                    // WPF can freeze an unanimated brush when it enters a resource dictionary.
+                    // Start the transition first so the new brush remains animatable.
+                    if (start != pair.Item2)
+                        b.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(pair.Item2, TimeSpan.FromMilliseconds(250)));
                     root.Resources[pair.Item1] = b;
+                    continue;
                 }
                 if (b.Color != pair.Item2) b.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(pair.Item2, TimeSpan.FromMilliseconds(250)));
             }
