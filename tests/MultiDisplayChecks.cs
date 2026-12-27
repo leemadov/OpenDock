@@ -38,7 +38,7 @@ namespace OpenDock
                     var bounds = dock.MonitorBounds;
                     // v0.4.30 made the Dock flush: the old 6px edge gap and 4px window gap
                     // were removed. Still require the complete icon slab plus its 12px padding.
-                    double reserve = Math.Round(Math.Max(36, Math.Min(96, Settings.IconSize)) + 12);
+                    double reserve = Math.Max(36, Math.Min(96, Settings.IconSize)) + 12;
                     Func<bool> reserved = () =>
                     {
                         var work = dock.MonitorWorkArea;
