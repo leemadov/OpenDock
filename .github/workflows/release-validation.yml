@@ -1,0 +1,53 @@
+name: v0.4.31 release validation
+on:
+  push:
+    branches:
+      - atlas/v0.4.31-release-validation
+permissions:
+  contents: read
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ["", "--ui", "--audit-ui", "--updater"]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: call build.bat check ${{ matrix.check }}
+  binary-inspection:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: call build.bat
+      - shell: powershell
+        run: |
+          $file = (Resolve-Path bin\GlassDock.exe).Path
+          Get-FileHash $file -Algorithm SHA256
+          Get-AuthenticodeSignature $file | Select-Object Status,StatusMessage
+          if (-not (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue) -or -not (Get-Command Start-MpScan -ErrorAction SilentlyContinue)) {
+            Write-Output "DEFENDER SCAN UNAVAILABLE: cmdlets absent"
+            exit 0
+          }
+          try {
+            $s = Get-MpComputerStatus -ErrorAction Stop
+            $s | Select-Object AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated
+            if (-not $s.AMServiceEnabled -or -not $s.AntivirusEnabled) {
+              Write-Output "DEFENDER SCAN UNAVAILABLE: service or antivirus is not enabled"
+              exit 0
+            }
+            Start-MpScan -ScanType CustomScan -ScanPath $file -ErrorAction Stop
+            $detections = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { ($_.Resources -join ' ') -match 'GlassDock\.exe' })
+            if ($detections.Count -gt 0 -or -not (Test-Path $file)) {
+              $detections | Select-Object ThreatID, InitialDetectionTime, ActionSuccess, Resources
+              throw "DEFENDER DETECTION: candidate requires further security investigation"
+            }
+            Write-Output "LOCAL DEFENDER SCAN: no matching detection reported; does not establish safety"
+          } catch {
+            Write-Output "DEFENDER CHECK INCONCLUSIVE OR FAILED: $($_.Exception.Message)"
+            exit 1
+          }
