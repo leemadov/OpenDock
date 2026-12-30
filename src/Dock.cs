@@ -103,6 +103,10 @@ namespace OpenDock
         readonly Image lensImg = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         byte[] capPx; int capW, capH, capVersion; Rect capRect, lensAt; bool lensDirty;
         Geometry iconClip; double iconClipSize;
+        static readonly Brush EdgeLight = Freeze(new LinearGradientBrush(new GradientStopCollection {
+            new GradientStop(Color.FromArgb(0xB0, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0x8A, 255, 255, 255), 0.3),
+            new GradientStop(Color.FromArgb(0x8A, 255, 255, 255), 0.7), new GradientStop(Color.FromArgb(0xA0, 255, 255, 255), 1) }, 90));
+        static Brush Freeze(Brush b) { b.Freeze(); return b; }
         readonly Border bg = new Border { BorderThickness = new Thickness(1) }, sheen = new Border { IsHitTestVisible = false }, outline = new Border { BorderThickness = new Thickness(1), IsHitTestVisible = false };
         readonly Border label = new Border { CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 3, 10, 4), Opacity = 0, IsHitTestVisible = false };
         readonly TextBlock labelText = new TextBlock { FontSize = 13, FontFamily = Theme.Font, MaxWidth = 180, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -1295,6 +1299,9 @@ namespace OpenDock
             SetRect(outline, new Rect(bgL - 1, bgTop - 1, Math.Max(0, bgR - bgL) + 2, bgH + 2));
             outline.CornerRadius = new CornerRadius(radius + 1);
             if (Liquid.Own && outline.BorderBrush == null) outline.BorderBrush = Liquid.OutlineBrush(radius, bgH);
+            // The glass's own edge light is strong along the top and bottom and fades out along the straight ends; this hairline
+            // keeps it going, unbroken, all the way round: ends, corners, top and bottom.
+            if (Liquid.Own && bg.BorderBrush == null) bg.BorderBrush = EdgeLight;
             var paneRect = Physical(new Rect(bgL, bgTop, Math.Max(0, bgR - bgL), bgH));
             var paneAt = paneRect;
             paneRect.Offset(-wallX, -wallY);
