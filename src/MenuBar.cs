@@ -189,7 +189,7 @@ namespace OpenDock
             lookSoon.Tick += delegate { lookSoon.Stop(); Look(); };
             Action lookLater = delegate { lookSoon.Stop(); lookSoon.Start(); };
             App.ScreenChanged += lookLater;
-            var lookSlow = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            var lookSlow = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
             lookSlow.Tick += delegate { Look(); };
             lookSlow.Start();
             ContentRendered += delegate { Look(); };

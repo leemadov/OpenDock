@@ -166,7 +166,7 @@ namespace OpenDock
                     // Cards and menus have the theme's text on them. Dark glass over a white window, and light glass over a black one, would come
                     // out a flat middle gray: they stay clearly dark, or clearly light.
                     double mean = MeanOf(src, sw, sh, r);
-                    style.DarkGain = (float)Math.Min(style.DarkGain, 0.225 / Math.Max(0.05, mean));
+                    style.DarkGain = (float)Math.Min(style.DarkGain, 0.34 / Math.Max(0.05, mean));   // (over a bright picture the glass stays see-through, not navy: the veil carries the text)
                     style.Lift = (float)Math.Max(style.Lift, 0.68 - style.Gain * mean);
                 }
                 if (!rim) style.Rim = style.DarkRim = 0;
@@ -233,14 +233,14 @@ namespace OpenDock
         // The tint over a piece of glass. The old glass always had `old`. Over Lee's glass it is only what the text needs: nothing
         // when it reads already, never more than `old`. The Liquid Glass slider still works: left of the middle takes even that
         // away, right of it goes on to nearly solid, as before.
-        public static Brush Veil(BitmapSource glass, bool darkText, Brush old)
+        public static Brush Veil(BitmapSource glass, bool darkText, Brush old, double most = 1)
         {
             var o = old as SolidColorBrush;
             if (!Own || glass == null || o == null) return old;
             double top = o.Color.A / 255.0, t = Math.Max(0, Math.Min(100, Settings.GlassTint)) / 100.0, need = Need(glass, darkText);
             double a = t <= 0.5 ? Math.Min(top, need * t / 0.5) : Math.Min(need, 0.25) + (top - Math.Min(need, 0.25)) * (t - 0.5) / 0.5;
             byte g = darkText ? (byte)250 : (byte)14;
-            var b = new SolidColorBrush(Color.FromArgb((byte)Math.Round(Math.Max(0, Math.Min(1, a)) * 255), g, g, g)); b.Freeze();
+            var b = new SolidColorBrush(Color.FromArgb((byte)Math.Round(Math.Max(0, Math.Min(most, a)) * 255), g, g, g)); b.Freeze();
             return b;
         }
 

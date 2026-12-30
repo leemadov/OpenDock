@@ -127,7 +127,7 @@ namespace OpenDock
                 var r = new Rect(glassMargin, glassMargin, PanelW * d, Math.Min(h * d, glassH - 2 * glassMargin));
                 var glass = Liquid.Lensed(glassPx, glassW, glassH, r, 16 * d, glassBand, glassPull, d, true);
                 backdrop.ImageSource = glass;
-                if (Liquid.Own) { tintLayer.Background = Liquid.Veil(glass, !Theme.Dark, (Brush)Application.Current.Resources["MenuGlass"]); Liquid.Bare(tintLayer); }
+                if (Liquid.Own) { tintLayer.Background = Liquid.Veil(glass, !Theme.Dark, (Brush)Application.Current.Resources["MenuGlass"], 0.3); Liquid.Bare(tintLayer); }
                 backdrop.Viewport = new Rect(0, 0, PanelW, h);
             }
             catch (Exception ex) { App.Log(ex); }

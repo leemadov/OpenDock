@@ -988,6 +988,21 @@ namespace OpenDock
             if ((now - sampled).TotalMilliseconds > 1500) Follow();
         }
 
+        // A title bar that hasn't changed between looks gets looked at less and less often (a screen grab is the dearest thing this
+        // window does while nothing happens); any change -- or the window moving, or switching front/back -- starts the quick looks again.
+        int steady, lastHash; bool hashed;
+        bool Unchanged(byte[] px)
+        {
+            if (px == null) { steady = 0; return false; }
+            int h = 17;
+            unchecked { for (int i = 0; i + 3 < px.Length; i += 4) h = h * 31 + BitConverter.ToInt32(px, i); }
+            bool same = hashed && h == lastHash;
+            lastHash = h; hashed = true;
+            if (same) { if (steady < 100) steady++; } else steady = 0;
+            return same;
+        }
+        int LookGap() { return steady < 3 ? 250 : steady < 8 ? 700 : active ? 1500 : 4000; }
+
         // Onto the buttons' spot, right above the window in the stack.
         public void Follow()
         {
@@ -1042,13 +1057,13 @@ namespace OpenDock
             }
             else { leftNeed = 0; leftPatch.Width = leftPatch.Height = leftCatcher.Width = leftCatcher.Height = 0; }
             // the window moved or changed size: no fresh picture of its title bar until it has been still a moment
-            if (x != lastX || y != lastY || w != lastW || h != lastH) { bool before = lastW != 0; lastX = x; lastY = y; lastW = w; lastH = h; if (before) moved = DateTime.UtcNow; }
+            if (x != lastX || y != lastY || w != lastW || h != lastH) { bool before = lastW != 0; lastX = x; lastY = y; lastW = w; lastH = h; if (before) moved = DateTime.UtcNow; steady = 0; }
             // grown lights get room to the left and below (transparent, so the app underneath still takes clicks)
             int ww = head.Left ? Math.Max(w, far) : w, wh = h;
             if (grown) { ww = Math.Max(ww, (int)Math.Ceiling((RowWidth * Grow + 12) * k)); wh = Math.Max(h, (int)Math.Ceiling(((h / k - D) / 2 + D * Grow + 10) * k)); }
             bool fore = Native.GetAncestor(Native.GetForegroundWindow(), 2) == target;
             if (fore != active) { active = fore; if (fore && nextLook > DateTime.UtcNow.AddMilliseconds(600)) nextLook = DateTime.UtcNow.AddMilliseconds(600); sampled = DateTime.MinValue; resample.Stop(); resample.Start(); }   // and again once the app has repainted
-            if ((DateTime.UtcNow - sampled).TotalMilliseconds > 250) { if (Hidden) SampleUnder(fr, y, h, own); else Sample(x, y + it, w - ir, h - it); if (head.Left && head.Bar == 0) SampleLeft(fr.Left, y, h, own); }
+            if ((DateTime.UtcNow - sampled).TotalMilliseconds > LookGap()) { if (Hidden) SampleUnder(fr, y, h, own); else Sample(x, y + it, w - ir, h - it); if (head.Left && head.Bar == 0) SampleLeft(fr.Left, y, h, own); }
             if (Hidden) patch.Background = leftPatch.Background = Brushes.Transparent;   // (the cover shows, the lights are on it)
             if (Hidden ? spans == null : patch.Background == null || (head.Left && leftPatch.Background == null)) { Conceal(); return; }   // nothing to show over the buttons yet
             // Right above the window in the stack: just under whatever window is above it -- skipping the
@@ -1124,6 +1139,7 @@ namespace OpenDock
             if (wide < 40 || fr.Bottom < at + rows + 8) { if (spans == null) spans = Guess(); return; }
             Action<byte[]> take = px =>
             {
+                if (Unchanged(px) && spans != null) return;
                 var found = px == null || Glass.BlackShare(px) > 0.999 && spans == null && plainMisses++ < 2 ? null : TopRules.Spans(px, wide, rows, k);
                 if (found == null)
                 {
@@ -1224,6 +1240,7 @@ namespace OpenDock
                 var img = Icons.CaptureScreen(x, y, w, h);
                 int W = img.PixelWidth, H = img.PixelHeight;
                 var px = new byte[W * 4 * H]; img.CopyPixels(px, W * 4, 0);
+                if (Unchanged(px) && patch.Background != null) return;   // the same picture again: nothing to redo
                 Process(px, W, H, true);
             }
             catch { }
