@@ -128,6 +128,8 @@ namespace OpenDock
             if(args.Contains("--updater")) FeatureChecks.Handoff();
             if(args.Contains("--audit-ui")) AuditChecks.DesktopOnly();
             if (args.Contains("--ui") || args.Contains("--preview")) DesktopChecks.Run(args.Contains("--preview"));
+            if (args.Contains("--gallery")) GalleryChecks.Run();
+            if (args.Contains("--bench")) BenchChecks.Run();
             Console.WriteLine("all checks passed");
             return 0;
             }

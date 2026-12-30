@@ -229,6 +229,7 @@ namespace OpenDock
             var d = Data();
             if (unsure) { Shell(Native.ABM_REMOVE, ref d); d = Data(); }
             registered = Shell(Native.ABM_NEW, ref d) != IntPtr.Zero;
+            App.Mark("appbar " + edge + " register: " + (registered ? "ok" : "no answer") + " (refusals " + refusals + ")");
             unsure = !registered;
             again.Stop();
             if (registered) { if (refusals > 0) App.Log("Appbar registered (failed before that: " + refusals + ")"); refusals = 0; return; }
@@ -432,15 +433,16 @@ namespace OpenDock
                 SystemEvents.SessionEnding += delegate { Cleanup(); };
                 using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) Dpi = g.DpiX / 96.0;
 
+                Mark("process running, mutex held");
                 Settings.Migrate();
-                Settings.Load(); Workspace.Load();
-                Theme.Init(app);
+                Settings.Load(); Workspace.Load(); Mark("settings loaded");
+                Theme.Init(app); Mark("theme");
                 GlassKnobs.Init();   // switches and sliders: Liquid Glass knobs while touched
-                Glass.Init();
+                Glass.Init(); Mark("glass init");
                 Outside.Init();
-                Icons.Start();
-                Apps.Refresh(true);
-                Wallpaper.Load();
+                Icons.Start(); Mark("icons");
+                Apps.Refresh(true); Mark("apps list");
+                Wallpaper.Load(); Mark("wallpaper");
                 SystemEvents.UserPreferenceChanged += (s, e) => { if (e.Category == UserPreferenceCategory.Desktop) Wallpaper.Load(); };
                 SystemEvents.DisplaySettingsChanged += delegate
                 {
@@ -573,13 +575,30 @@ namespace OpenDock
         }
 
         // One feature failing to start mustn't take the rest down (or leave a half-started, invisible GlassDock).
+        // Where start-up time goes: each step's finishing time, from the process start, written to startup.txt (a few lines; for diagnosing slow starts).
+        static readonly System.Text.StringBuilder bootLog = new System.Text.StringBuilder();
+        internal static void Mark(string what)
+        {
+            try
+            {
+                lock (bootLog)
+                {
+                    bootLog.AppendLine(((long)(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds).ToString().PadLeft(7) + " ms  " + what);
+                    if (bootDone && bootLog.Length < 6000) System.IO.File.WriteAllText(System.IO.Path.Combine(Settings.DataDir, "startup.txt"), bootLog.ToString());
+                }
+            }
+            catch { }
+        }
+        static bool bootDone;
         static void Safe(string what, Action start)
         {
             try { start(); } catch (Exception ex) { Log(what + " didn't start: " + ex); }
+            Mark(what);
         }
 
         static void Start()
         {
+            Mark("Start() begins");
             LockScreen.RecoverAfterCrash();
             // watched from the start: a startup stuck on another program (a hung taskbar) gets a fresh copy too
             StartWatchdog(Dispatcher.CurrentDispatcher);
@@ -627,9 +646,11 @@ namespace OpenDock
             Settings.Changed += Hotkeys.Sync; Settings.Changed += HotCorners.Sync;
 
             if (Settings.HideTaskbar || Settings.TaskbarStateToRestore >= 0) { if (Settings.HideTaskbar) Taskbar.Hide(); else Taskbar.Restore(); }
+            Mark("hooks, taskbar");
             MenuBar = new MenuBarWindow();
             if (Settings.ShowMenuBar) MenuBar.Show();
-            ReconcileDocks();
+            Mark("menu bar");
+            ReconcileDocks(); Mark("docks");
             Settings.Changed += ReconcileDocks;
             Launchpad = new LaunchpadWindow();
             Spotlight = new SpotlightWindow();
@@ -683,6 +704,8 @@ namespace OpenDock
             warm.Start();
             Safe("Widgets", Widgets.Start);
             LastForeground = Native.GetForegroundWindow();
+            Mark("Start() done");
+            bootDone = true; Mark("(writing startup.txt from here on)");
         }
 
         // Keep a window per connected monitor. Closing a removed dock also releases its appbar and timers.

@@ -1168,10 +1168,13 @@ namespace OpenDock
             const int scale = 1;   // full resolution and only a light frost: Apple's glass shows the backdrop crisply enough to see it bend
             double d = App.Dpi, k = d / scale;
             byte[] px = null; int pw = 0, ph = 0;
-            if (Glass.Exclude(hwnd))
+            // One picture as it opens: also while captures are on (screen sharing, a remote tool): the panel is not on screen yet, so
+            // it can't photograph itself, and without the picture the tiles came out as flat dark plastic.
+            bool opening = !IsVisible;   // (shown already: it would photograph itself)
+            if (Glass.Exclude(hwnd) || (opening && (Glass.Lifted || !Settings.LiveGlass)))
             {
                 long sum = 0;
-                var shot = Glass.Behind((int)Math.Round(Left * d), (int)Math.Round(Top * d), (int)Math.Round(Width * d), (int)Math.Round(Height * d), FrostBlur, ref sum, scale);
+                var shot = Glass.Behind((int)Math.Round(Left * d), (int)Math.Round(Top * d), (int)Math.Round(Width * d), (int)Math.Round(Height * d), FrostBlur, ref sum, scale, opening);
                 if (shot != null) { pw = shot.PixelWidth; ph = shot.PixelHeight; px = new byte[pw * ph * 4]; shot.CopyPixels(px, pw * 4, 0); }
             }
             Palette(px != null ? Bright(px) : Wallpaper.TopIsLight);

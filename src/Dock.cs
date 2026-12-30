@@ -166,7 +166,7 @@ namespace OpenDock
                 var hwnd = new WindowInteropHelper(this).Handle;
                 Native.MakeToolWindow(hwnd, true);
                 Bar = new AppBar(this, Native.ABE_BOTTOM, () => Screen.Bounds);
-                Bar.Placed = rc => { reserved = DisplayLayout.Dip(rc); Position(); };
+                Bar.Placed = rc => { reserved = DisplayLayout.Dip(rc); App.Mark("dock placed (" + rc.Top + ".." + rc.Bottom + ")"); Position(); };
                 Bar.FullScreen = OnFullScreen;
                 Place();
             };

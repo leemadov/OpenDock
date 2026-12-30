@@ -18,9 +18,9 @@ namespace OpenDock
 
         // What is behind a screen rectangle (physical px), at 1/scale size and blurred. Null when it looks the
         // same as last time (sum), so callers can skip redrawing.
-        public static BitmapSource Behind(int x, int y, int w, int h, int blur, ref long sum, int scale = 4)
+        public static BitmapSource Behind(int x, int y, int w, int h, int blur, ref long sum, int scale = 4, bool anyway = false)
         {
-            if (w <= 0 || h <= 0 || Lifted) return null;
+            if (w <= 0 || h <= 0 || (Lifted && !anyway)) return null;
             int sw = Math.Max(1, w / scale), sh = Math.Max(1, h / scale);
             var px = Icons.CaptureScaled(x, y, w, h, sw, sh);
             if (px == null) return null;
