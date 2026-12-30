@@ -104,8 +104,13 @@ namespace OpenDock
         byte[] capPx; int capW, capH, capVersion; Rect capRect, lensAt; bool lensDirty;
         Geometry iconClip; double iconClipSize;
         static readonly Brush EdgeLight = Freeze(new LinearGradientBrush(new GradientStopCollection {
-            new GradientStop(Color.FromArgb(0xB0, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0x8A, 255, 255, 255), 0.3),
-            new GradientStop(Color.FromArgb(0x8A, 255, 255, 255), 0.7), new GradientStop(Color.FromArgb(0xA0, 255, 255, 255), 1) }, 90));
+            new GradientStop(Color.FromArgb(0x66, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0x4A, 255, 255, 255), 0.3),
+            new GradientStop(Color.FromArgb(0x4A, 255, 255, 255), 0.7), new GradientStop(Color.FromArgb(0x5C, 255, 255, 255), 1) }, 90));
+        // ...and the light fades inward over a couple of points instead of stopping at a hard line
+        static readonly Brush EdgeFade = Freeze(new LinearGradientBrush(new GradientStopCollection {
+            new GradientStop(Color.FromArgb(0x26, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0x1A, 255, 255, 255), 0.3),
+            new GradientStop(Color.FromArgb(0x1A, 255, 255, 255), 0.7), new GradientStop(Color.FromArgb(0x20, 255, 255, 255), 1) }, 90));
+        readonly Border soft = new Border { BorderThickness = new Thickness(2.5), IsHitTestVisible = false, BorderBrush = EdgeFade };
         static Brush Freeze(Brush b) { b.Freeze(); return b; }
         readonly Border bg = new Border { BorderThickness = new Thickness(1) }, sheen = new Border { IsHitTestVisible = false }, outline = new Border { BorderThickness = new Thickness(1), IsHitTestVisible = false };
         readonly Border label = new Border { CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 3, 10, 4), Opacity = 0, IsHitTestVisible = false };
@@ -156,7 +161,7 @@ namespace OpenDock
             // (no border line round the glass: the lens already gives it an edge)
             sheen.SetResourceReference(Border.BackgroundProperty, "DockSheen");
             bg.Child = sheen;
-            canvas.Children.Add(wall); canvas.Children.Add(lensImg); canvas.Children.Add(outline); canvas.Children.Add(bg); canvas.Children.Add(layer); canvas.Children.Add(label); canvas.Children.Add(edge);
+            canvas.Children.Add(wall); canvas.Children.Add(lensImg); canvas.Children.Add(outline); canvas.Children.Add(bg); canvas.Children.Add(soft); canvas.Children.Add(layer); canvas.Children.Add(label); canvas.Children.Add(edge);
             Content = canvas;
 
             MouseEventHandler enter = delegate { App.Dock = this; hovering = true; StartLoop(); };
@@ -434,7 +439,7 @@ namespace OpenDock
                         if (settle == null) { settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) }; settle.Tick += delegate { settle.Stop(); if (closed) return; fine = lensDirty = true; StartLoop(); }; }
                         settle.Stop(); settle.Start();
                     }
-                    lensImg.Source = Liquid.Pane(capPx, capW, capH, r, radius * sy, sy, global::Atlas.GlassLook.ControlCenter, false, (int)Math.Round(pane.Width * full), (int)Math.Round(pane.Height * full), 1.4, true, 0, 1.3);   // (calmer color than Control Center's: grass or sand behind the whole Dock would turn orange)
+                    lensImg.Source = Liquid.Pane(capPx, capW, capH, r, radius * sy, sy, global::Atlas.GlassLook.ControlCenter, false, (int)Math.Round(pane.Width * full), (int)Math.Round(pane.Height * full), 1.4, true, 0, 1.3, 0.55, 1.8);   // (a soft edge light, not a drawn line; calmer color than Control Center's: grass or sand behind the whole Dock would turn orange)
                 }
                 else
                 {
@@ -1302,6 +1307,9 @@ namespace OpenDock
             // The glass's own edge light is strong along the top and bottom and fades out along the straight ends; this hairline
             // keeps it going, unbroken, all the way round: ends, corners, top and bottom.
             if (Liquid.Own && bg.BorderBrush == null) bg.BorderBrush = EdgeLight;
+            soft.Visibility = Liquid.Own ? Visibility.Visible : Visibility.Collapsed;
+            SetRect(soft, new Rect(bgL + 1, bgTop + 1, Math.Max(0, bgR - bgL - 2), Math.Max(0, bgH - 2)));
+            soft.CornerRadius = new CornerRadius(Math.Max(0, radius - 1));
             var paneRect = Physical(new Rect(bgL, bgTop, Math.Max(0, bgR - bgL), bgH));
             var paneAt = paneRect;
             paneRect.Offset(-wallX, -wallY);
