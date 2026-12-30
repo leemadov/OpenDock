@@ -104,12 +104,12 @@ namespace OpenDock
         byte[] capPx; int capW, capH, capVersion; Rect capRect, lensAt; bool lensDirty;
         Geometry iconClip; double iconClipSize;
         static readonly Brush EdgeLight = Freeze(new LinearGradientBrush(new GradientStopCollection {
-            new GradientStop(Color.FromArgb(0x66, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0x4A, 255, 255, 255), 0.3),
-            new GradientStop(Color.FromArgb(0x4A, 255, 255, 255), 0.7), new GradientStop(Color.FromArgb(0x5C, 255, 255, 255), 1) }, 90));
+            new GradientStop(Color.FromArgb(0x7C, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0x6A, 255, 255, 255), 0.3),
+            new GradientStop(Color.FromArgb(0x6A, 255, 255, 255), 0.7), new GradientStop(Color.FromArgb(0x75, 255, 255, 255), 1) }, 90));
         // ...and the light fades inward over a couple of points instead of stopping at a hard line
         static readonly Brush EdgeFade = Freeze(new LinearGradientBrush(new GradientStopCollection {
-            new GradientStop(Color.FromArgb(0x26, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0x1A, 255, 255, 255), 0.3),
-            new GradientStop(Color.FromArgb(0x1A, 255, 255, 255), 0.7), new GradientStop(Color.FromArgb(0x20, 255, 255, 255), 1) }, 90));
+            new GradientStop(Color.FromArgb(0x13, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0x0D, 255, 255, 255), 0.3),
+            new GradientStop(Color.FromArgb(0x0D, 255, 255, 255), 0.7), new GradientStop(Color.FromArgb(0x10, 255, 255, 255), 1) }, 90));
         readonly Border soft = new Border { BorderThickness = new Thickness(2.5), IsHitTestVisible = false, BorderBrush = EdgeFade };
         static Brush Freeze(Brush b) { b.Freeze(); return b; }
         readonly Border bg = new Border { BorderThickness = new Thickness(1) }, sheen = new Border { IsHitTestVisible = false }, outline = new Border { BorderThickness = new Thickness(1), IsHitTestVisible = false };
@@ -439,7 +439,7 @@ namespace OpenDock
                         if (settle == null) { settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) }; settle.Tick += delegate { settle.Stop(); if (closed) return; fine = lensDirty = true; StartLoop(); }; }
                         settle.Stop(); settle.Start();
                     }
-                    lensImg.Source = Liquid.Pane(capPx, capW, capH, r, radius * sy, sy, global::Atlas.GlassLook.ControlCenter, false, (int)Math.Round(pane.Width * full), (int)Math.Round(pane.Height * full), 1.4, true, 0, 1.3, 0.55, 1.8);   // (a soft edge light, not a drawn line; calmer color than Control Center's: grass or sand behind the whole Dock would turn orange)
+                    lensImg.Source = Liquid.Pane(capPx, capW, capH, r, radius * sy, sy, global::Atlas.GlassLook.ControlCenter, false, (int)Math.Round(pane.Width * full), (int)Math.Round(pane.Height * full), 1.4, true, 0, 1.3, 0.775, 1.375);   // (a soft edge light, not a drawn line; calmer color than Control Center's: grass or sand behind the whole Dock would turn orange)
                 }
                 else
                 {
